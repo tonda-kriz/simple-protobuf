@@ -65,6 +65,9 @@ struct proto_field : public proto_base
     Type type   = Type::NONE;
     Label label = Label::OPTIONAL;
 
+    //- for Type::MESSAGE, Type::ENUM
+    size_t message_or_enum_ref_id = 0;
+
     cpp_ident type_name;
 
     BitType bit_type = BitType::NONE;

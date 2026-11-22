@@ -304,6 +304,8 @@ template <serialize_mode, spb::detail::proto_label_repeated Container>
 void deserialize(auto &stream, Container &value, wire_type type);
 template <serialize_mode, spb::detail::proto_label_repeated_fixed_size Container>
 void deserialize(auto &stream, Container &value, wire_type type);
+template <serialize_mode mode, spb::detail::proto_label_repeated_nested Container>
+void deserialize(auto &stream, Container &value, wire_type type);
 template <serialize_mode, spb::detail::proto_label_optional Container>
 void deserialize(auto &stream, Container &p_value, wire_type type);
 
@@ -611,6 +613,32 @@ void deserialize(auto &stream, Container &value, wire_type type)
         {
             deserialize<mode>(stream, value.emplace_back(), type);
         }
+    }
+}
+
+template <serialize_mode mode, spb::detail::proto_label_repeated_nested Container>
+void deserialize(auto &stream, Container &value, wire_type type)
+{
+    check_wire_type_or_throw(type, wire_type::length_delimited);
+
+    while (!stream.empty())
+    {
+        if constexpr (mode.max_count)
+            check_size(value.size() + 1, mode.max_count);
+
+        const auto tag          = tag_type(read_varint<uint32_t>(stream));
+        const auto field_number = field_from_tag(tag);
+        const auto field_type   = wire_type_from_tag(tag);
+
+        check_tag_or_throw(tag);
+
+        if (field_number != 1)
+            throw std::runtime_error("invalid field");
+
+        const auto size = read_varint<uint32_t>(stream);
+        auto substream  = stream.sub_stream(size);
+        deserialize<mode>(substream, value.emplace_back(), field_type);
+        check_if_empty_or_throw(substream);
     }
 }
 

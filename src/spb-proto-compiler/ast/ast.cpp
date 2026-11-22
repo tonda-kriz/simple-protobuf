@@ -15,4 +15,5 @@ void resolve_messages(proto_file &file)
     resolve_options(file);
     resolve_types(file);
     resolve_messages_order(file);
+    propagate_nested_option(file);
 }

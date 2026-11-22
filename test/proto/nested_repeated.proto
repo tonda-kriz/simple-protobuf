@@ -1,0 +1,78 @@
+syntax = "proto2";
+
+package UnitTest.nested_repeated;
+
+//import "spb.proto";
+
+option (spb_fileopt).include = "<deque>";
+
+message MyMessage {
+    message Wrapper {
+        option (spb_msgopt).nested = true;
+        repeated int32 data = 1;
+    }
+    repeated Wrapper array_dim_2 = 1;
+    /*
+    struct MyMessage
+    {
+        std::vector<std::vector<int32_t>> array_dim_2;
+    };
+    */
+}
+
+message Data {
+    required float x = 1;
+    required float y = 2;
+}
+
+
+message MultiPoint
+{
+    message Wrapper
+    {
+        option (spb_msgopt).nested = true;
+        repeated float values = 1;
+    }
+    repeated Wrapper coordinates = 1;
+}
+
+
+message Wrapper2 {
+    option (spb_msgopt).nested = true;
+    repeated int32 stub = 1 [(spb_opt).type = "int16"];
+}
+
+message Wrapper1 {
+    option (spb_msgopt).nested = true;
+    repeated Data stub = 1;
+}
+
+message Wrapper3 {
+    option (spb_msgopt).nested = true;
+    repeated Wrapper1 stub = 1 [(spb_opt).repeated = "std::deque<$>"];
+}
+
+message Wrapper4 {
+    option (spb_msgopt).nested = true;
+    repeated Wrapper3 stub = 1;
+}
+
+message ShallowMessage {
+    repeated Wrapper1 values = 1;
+}
+
+message ShallowScalar {
+    repeated Wrapper2 values = 1;
+}
+
+message Deep {
+    repeated Wrapper4 values = 1;
+}
+
+message Deep2 {
+    repeated Wrapper3 values = 1;
+}
+
+message Deep3 {
+    repeated Wrapper3 values = 1;
+}

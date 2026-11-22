@@ -7,6 +7,7 @@
 
 #include "header.h"
 #include "../parser/char_stream.h"
+#include "ast/ast-types.h"
 #include "ast/proto-common.h"
 #include "ast/proto-field.h"
 #include "ast/proto-file.h"
@@ -217,6 +218,8 @@ auto get_enum_type(const proto_file &file, const proto_attributes &attributes,
     return default_type;
 }
 
+auto get_message_type_name(const proto_file &, const proto_message &, const proto_field &) -> std::string;
+
 auto convert_to_ctype(const proto_file &file, const proto_field &field, const proto_message &message = {})
     -> std::string
 {
@@ -258,7 +261,7 @@ auto convert_to_ctype(const proto_file &file, const proto_field &field, const pr
                                   "std::byte", "std::vector<$>");
     case proto_field::Type::ENUM:
     case proto_field::Type::MESSAGE:
-        return std::string(field.type_name.get_name());
+        return get_message_type_name(file, message, field);
 
     case proto_field::Type::FLOAT:
         return "float";
@@ -284,6 +287,7 @@ auto convert_to_ctype(const proto_file &file, const proto_field &field, const pr
 
     throw_parse_error(file, field.type_name.proto_name, "invalid type");
 }
+
 auto add_label_type(std::string_view ctype, const proto_field &field, const proto_message &message,
                     const proto_file &file) -> std::string
 {
@@ -304,21 +308,44 @@ auto add_label_type(std::string_view ctype, const proto_field &field, const prot
     }
 }
 
+auto get_field_type(const proto_field &field, const proto_message &message, const proto_file &file)
+    -> std::string;
+
+auto get_message_type_name(const proto_file &file, const proto_message &, const proto_field &field)
+    -> std::string
+{
+    if (!field.attributes.nested)
+        return std::string(field.type_name.get_name());
+
+    assert(field.message_or_enum_ref_id > 0);
+    const auto *ref = find_message_by_id(file, field.message_or_enum_ref_id);
+    assert(ref != nullptr);
+    assert(ref->fields.size() == 1);
+
+    return get_field_type(ref->fields[0], *ref, file);
+}
+
+auto get_field_type(const proto_field &field, const proto_message &message, const proto_file &file)
+    -> std::string
+{
+    const auto ctype = convert_to_ctype(file, field, message);
+    return add_label_type(ctype, field, message, file);
+}
+
 void dump_field_type_and_name(std::ostream &stream, const proto_field &field, const proto_message &message,
                               const proto_file &file)
 {
-    const auto ctype = convert_to_ctype(file, field, message);
-
     if (field.label == proto_field::Label::NONE)
     {
-        stream << ctype << ' ' << field.name.get_name() << get_field_bits(field);
+        stream << convert_to_ctype(file, field, message) << ' ' << field.name.get_name()
+               << get_field_bits(field);
         return;
     }
 
     if (auto bitfield = get_field_bits(field); !bitfield.empty())
         throw_parse_error(file, bitfield, "bitfield can be used only with `required` label");
 
-    stream << add_label_type(ctype, field, message, file) << ' ' << field.name.get_name();
+    stream << get_field_type(field, message, file) << ' ' << field.name.get_name();
 }
 
 void dump_enum_field(std::ostream &stream, const proto_base &field)
@@ -492,6 +519,9 @@ auto get_std_includes(const proto_file &file) -> std_includes
 
 void dump_message(std::ostream &stream, const proto_message &message, const proto_file &file)
 {
+    if (message.attributes.nested)
+        return;
+
     dump_comment(stream, message.comment);
 
     stream << "struct " << message.name.get_name() << "\n{\n";

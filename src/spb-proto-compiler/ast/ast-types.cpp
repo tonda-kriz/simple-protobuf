@@ -14,6 +14,7 @@
 #include "spb/pb/wire-types.h"
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <string_view>
 #include <utility>
 
@@ -58,7 +59,7 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return type_name.substr(0, type_name.find('.'));
 }
 
-[[nodiscard]] auto resolve_type(const search_ctx &self, const proto_field &field, size_t type_part)
+[[nodiscard]] auto resolve_type(const search_ctx &self, proto_field &field, size_t type_part)
     -> std::pair<proto_field::Type, proto_field::BitType>;
 
 [[nodiscard]] auto remove_bitfield(std::string_view type) -> std::string_view
@@ -209,7 +210,7 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return (index != message.messages.end()) ? &*index : nullptr;
 }
 
-[[nodiscard]] auto resolve_enum(const proto_message &message, const proto_field &field, size_t type_part)
+[[nodiscard]] auto resolve_enum(const proto_message &message, proto_field &field, size_t type_part)
     -> proto_field::Type
 {
     if (!is_last_part(field, type_part))
@@ -217,14 +218,21 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
 
     const auto type_name = get_type_part(field, type_part);
 
-    return std::any_of(message.enums.begin(), message.enums.end(),
-                       [type_name](const auto &enum_) -> bool { return type_name == enum_.name.proto_name; })
-               ? proto_field::Type::ENUM
-               : proto_field::Type::NONE;
+    for (const auto &enum_ : message.enums)
+    {
+        if (enum_.name.proto_name == type_name)
+        {
+            assert(enum_.id > 0);
+
+            field.message_or_enum_ref_id = enum_.id;
+            return proto_field::Type::ENUM;
+        }
+    }
+    return proto_field::Type::NONE;
 }
 
-[[nodiscard]] auto resolve_from_message(const proto_message &message, const proto_field &field,
-                                        size_t type_part) -> proto_field::Type
+[[nodiscard]] auto resolve_from_message(const proto_message &message, proto_field &field, size_t type_part)
+    -> proto_field::Type
 {
     if (const auto type = resolve_enum(message, field, type_part); type)
         return type;
@@ -232,7 +240,12 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     if (const auto *sub_message = get_sub_message(message, field, type_part); sub_message)
     {
         if (is_last_part(field, type_part))
+        {
+            assert(sub_message->id > 0);
+
+            field.message_or_enum_ref_id = sub_message->id;
             return proto_field::Type::MESSAGE;
+        }
 
         return resolve_from_message(*sub_message, field, type_part + 1);
     }
@@ -240,7 +253,7 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return proto_field::Type::NONE;
 }
 
-[[nodiscard]] auto resolve_from_parent(const search_ctx &self, const proto_field &field, size_t type_part)
+[[nodiscard]] auto resolve_from_parent(const search_ctx &self, proto_field &field, size_t type_part)
     -> proto_field::Type
 {
     if (!self.p_parent || type_part > 0)
@@ -249,8 +262,7 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return resolve_type(*self.p_parent, field, type_part).first;
 }
 
-[[nodiscard]] auto resolve_from_import(const proto_file &import, const proto_field &field)
-    -> proto_field::Type
+[[nodiscard]] auto resolve_from_import(const proto_file &import, proto_field &field) -> proto_field::Type
 {
     if (import.package.name.proto_name.empty())
         return resolve_from_message(import.package, field, 0);
@@ -265,7 +277,18 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return proto_field::Type::NONE;
 }
 
-[[nodiscard]] auto resolve_from_imports(const search_ctx &self, const proto_field &field, size_t type_part)
+[[nodiscard]] auto import_was_already_checked(const search_ctx *self, const proto_file &import)
+{
+    if (!self)
+        return false;
+
+    if (self->file.path == import.path)
+        return true;
+
+    return import_was_already_checked(self->p_parent, import);
+}
+
+[[nodiscard]] auto resolve_from_imports(const search_ctx &self, proto_field &field, size_t type_part)
     -> proto_field::Type
 {
     if (type_part > 0)
@@ -273,6 +296,9 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
 
     for (const auto &import : self.file.imports)
     {
+        if (import_was_already_checked(&self, import))
+            continue;
+
         if (const auto type = resolve_from_import(import, field); type)
             return type;
     }
@@ -280,7 +306,7 @@ using scalar_encoder = spb::pb::detail::scalar_encoder;
     return proto_field::Type::NONE;
 }
 
-auto resolve_type(const search_ctx &self, const proto_field &field, size_t type_part)
+auto resolve_type(const search_ctx &self, proto_field &field, size_t type_part)
     -> std::pair<proto_field::Type, proto_field::BitType>
 {
     if (const auto type = get_scalar_type(self.file, field, type_part); type.first)
@@ -348,12 +374,59 @@ void resolve_types(const search_ctx &parent, proto_message &message)
         resolve_types(ctx, sub_message);
     }
 }
+
+void assign_message_unique_id(proto_message &message, size_t &last_id)
+{
+    if (!message.id)
+        message.id = last_id++;
+
+    for (auto &sub_message : message.messages)
+    {
+        assign_message_unique_id(sub_message, last_id);
+    }
+
+    for (auto &enum_ : message.enums)
+    {
+        if (!enum_.id)
+            enum_.id = last_id++;
+    }
+}
+
+void assign_message_unique_id(proto_file &file, size_t &last_id)
+{
+    assign_message_unique_id(file.package, last_id);
+    for (auto &import : file.imports)
+    {
+        assign_message_unique_id(import, last_id);
+    }
+}
+
+void assign_message_unique_id(proto_file &file)
+{
+    size_t last_id = 1;
+    assign_message_unique_id(file, last_id);
+}
+
+auto find_message_by_id(const proto_message &message, size_t id) -> const proto_message *
+{
+    if (message.id == id)
+        return &message;
+
+    for (auto &sub_message : message.messages)
+    {
+        if (const auto *result = find_message_by_id(sub_message, id); result)
+            return result;
+    }
+
+    return nullptr;
+}
+
 } // namespace
 
 auto is_packed_array(const proto_file &file, const proto_field &field) -> bool
 {
     if (field.label != proto_field::Label::REPEATED)
-        return {};
+        return false;
 
     return field.attributes.packed.value_or(file.syntax.version >= 3);
 }
@@ -390,10 +463,28 @@ auto is_scalar(const proto_field::Type &type) -> bool
 
 void resolve_types(proto_file &file)
 {
+    assign_message_unique_id(file);
+
     auto ctx = search_ctx{
         .file     = file,
         .message  = file.package,
         .p_parent = nullptr,
     };
     resolve_types(ctx, file.package);
+}
+
+auto find_message_by_id(const proto_file &file, size_t id) -> const proto_message *
+{
+    assert(id != 0);
+
+    if (const auto *result = find_message_by_id(file.package, id); result)
+        return result;
+
+    for (const auto &import : file.imports)
+    {
+        if (const auto *result = find_message_by_id(import, id); result)
+            return result;
+    }
+
+    return nullptr;
 }

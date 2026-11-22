@@ -6,6 +6,7 @@
  */
 
 #include "ast-options.h"
+#include "ast-types.h"
 #include "dumper/header.h"
 #include <initializer_list>
 #include <span>
@@ -174,6 +175,9 @@ void convert_spb_options_legacy(proto_attributes &attributes, const proto_option
 void convert_spb_options(const proto_file &file, proto_attributes &attributes, const proto_options &options,
                          std::string_view opt_name)
 {
+    if (auto value = option_value_bool(file, {opt_name, "nested"}, options); value.has_value())
+        attributes.nested = *value;
+
     if (auto value = option_value({opt_name, "type"}, options); !value.empty())
         attributes.type = value;
 
@@ -295,10 +299,59 @@ void resolve_options(proto_file &file, proto_message &message)
         resolve_options(file, enum_);
     }
 }
+
+struct search_ctx
+{
+    const proto_file &file;
+    const search_ctx *p_parent = nullptr;
+};
+
+[[nodiscard]] auto import_was_already_checked(const search_ctx *self, const proto_file &import)
+{
+    if (!self)
+        return false;
+
+    if (self->file.path == import.path)
+        return true;
+
+    return import_was_already_checked(self->p_parent, import);
+}
+
+void propagate_options(proto_file &file, proto_message &message, const search_ctx *parent = nullptr)
+{
+    for (auto &field : message.fields)
+    {
+        if (!field.message_or_enum_ref_id)
+            continue;
+
+        if (const auto *ref = find_message_by_id(file, field.message_or_enum_ref_id); ref)
+            field.attributes.nested = ref->attributes.nested;
+    }
+
+    for (auto &sub_message : message.messages)
+    {
+        propagate_options(file, sub_message, parent);
+    }
+
+    const auto self = search_ctx{.file = file, .p_parent = parent};
+
+    for (auto &import : file.imports)
+    {
+        if (import_was_already_checked(parent, import))
+            continue;
+
+        propagate_options(import, import.package, &self);
+    }
+}
 } // namespace
 
 void resolve_options(proto_file &file)
 {
     convert_options(file, file.attributes, file.options, option_type::option_file, true);
     resolve_options(file, file.package);
+}
+
+void propagate_nested_option(proto_file &file)
+{
+    propagate_options(file, file.package);
 }

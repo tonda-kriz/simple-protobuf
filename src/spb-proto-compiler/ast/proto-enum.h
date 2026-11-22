@@ -13,6 +13,7 @@
 
 struct proto_enum : public proto_base
 {
+    size_t id;
     proto_bases fields;
     proto_reserved reserved;
 };

@@ -30,7 +30,8 @@ struct proto_message : public proto_base
     proto_oneofs oneofs;
     proto_enums enums;
     proto_reserved reserved;
-
+    //- unique id used for type resolving
+    size_t id = 0;
     //- this will be used for type dependency checking
     //- its an "resolved order" of the message in the .proto file
     //- so we can later sort messages based on their dependencies

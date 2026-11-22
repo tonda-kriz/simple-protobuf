@@ -79,7 +79,7 @@ concept proto_map = requires(T map) {
 };
 
 template <class T>
-concept proto_label_repeated = requires(T container) {
+concept proto_label_repeated_like = requires(T container) {
     { container.emplace_back() };
     { container.begin() };
     { container.end() };
@@ -89,11 +89,24 @@ concept proto_label_repeated = requires(T container) {
 } && !proto_field_string<T> && !proto_field_bytes<T>;
 
 template <class T>
-concept proto_label_repeated_fixed_size = requires(T container) {
+concept proto_label_repeated_fixed_size_like = requires(T container) {
     { std::bool_constant<(T{}.size(), true)>() } -> std::same_as<std::true_type>;
     { container[0] };
     typename T::value_type;
-} && !proto_label_repeated<T> && !proto_field_string<T> && !proto_field_bytes<T>;
+} && !proto_label_repeated_like<T> && !proto_field_string<T> && !proto_field_bytes<T>;
+
+template <class T>
+concept proto_label_repeated_nested =
+    (proto_label_repeated_like<T> || proto_label_repeated_fixed_size_like<T>) &&
+    (proto_label_repeated_like<typename T::value_type> ||
+     proto_label_repeated_fixed_size_like<typename T::value_type>);
+
+template <class T>
+concept proto_label_repeated = proto_label_repeated_like<T> && !proto_label_repeated_nested<T>;
+
+template <class T>
+concept proto_label_repeated_fixed_size =
+    proto_label_repeated_fixed_size_like<T> && !proto_label_repeated_nested<T>;
 
 template <class T>
 concept proto_label_optional = requires(T container) {
@@ -105,9 +118,9 @@ concept proto_label_optional = requires(T container) {
 };
 
 template <class T>
-concept proto_message =
-    std::is_class_v<T> && !proto_field_string<T> && !proto_field_bytes<T> && !proto_label_repeated<T> &&
-    !proto_label_repeated_fixed_size<T> && !proto_label_optional<T> && !proto_map<T>;
+concept proto_message = std::is_class_v<T> && !proto_field_string<T> && !proto_field_bytes<T> &&
+                        !proto_label_repeated<T> && !proto_label_repeated_fixed_size<T> &&
+                        !proto_label_repeated_nested<T> && !proto_label_optional<T> && !proto_map<T>;
 
 } // namespace detail
 } // namespace spb

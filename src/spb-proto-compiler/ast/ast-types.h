@@ -8,6 +8,7 @@
 #pragma once
 
 #include "ast/proto-field.h"
+#include "ast/proto-message.h"
 #include "proto-file.h"
 
 [[nodiscard]] auto is_scalar(const proto_field::Type &type) -> bool;
@@ -18,3 +19,5 @@
  *
  */
 void resolve_types(proto_file &file);
+
+[[nodiscard]] auto find_message_by_id(const proto_file &file, size_t id) -> const proto_message *;

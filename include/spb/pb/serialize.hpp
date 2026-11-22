@@ -333,6 +333,22 @@ void serialize(auto &stream, uint32_t field,
 }
 
 template <serialize_mode mode>
+void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_repeated_nested auto &container)
+{
+    using stream_type = std::remove_cvref_t<decltype(stream)>;
+
+    if constexpr (!stream_type::size_only && mode.max_count)
+        check_size(container.size(), mode.max_count);
+
+    for (const auto &value : container)
+    {
+        serialize_tag(stream, field, wire_type::length_delimited);
+        serialize_varint(stream, serialize_size<mode>(1, value));
+        serialize<mode>(stream, 1, value);
+    }
+}
+
+template <serialize_mode mode>
 void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_optional auto &p_value)
 {
     if (p_value.has_value())

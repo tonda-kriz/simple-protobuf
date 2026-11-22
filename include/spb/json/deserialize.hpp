@@ -534,7 +534,7 @@ template <field_attributes> void deserialize(auto &stream, spb::detail::proto_ma
 template <field_attributes attributes, spb::detail::proto_label_optional Container>
 void deserialize(auto &stream, Container &p_value);
 
-template <field_attributes attributes, spb::detail::proto_label_repeated Container>
+template <field_attributes attributes, spb::detail::proto_label_repeated_like Container>
 void deserialize(auto &stream, Container &value)
 {
     if (stream.consume("null"sv))

@@ -65,7 +65,7 @@ void dump_cpp_message(std::ostream &stream, const proto_file &file, const proto_
 {
     const auto full_name = std::string(parent) + "::" + std::string(message.name.get_name());
 
-    if (dump_message)
+    if (!message.attributes.nested && dump_message)
         dump_message(stream, file, message, full_name);
 
     dump_cpp_enums(stream, message.enums, full_name, dump_enum);

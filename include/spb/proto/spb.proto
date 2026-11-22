@@ -60,6 +60,9 @@ message SpbOptions {
   // container type for map type
   // default: "std::map<$, @>", `$` will be replaced by a map's key and `@` by a map's value
   string map = 15;
+
+  // repeated field without a name
+  bool nested = 16;
 }
 
 extend google.protobuf.FieldOptions {

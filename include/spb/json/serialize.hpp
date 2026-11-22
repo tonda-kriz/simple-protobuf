@@ -411,9 +411,11 @@ void serialize(auto &stream, const std::unique_ptr<T> &p_value);
 template <field_attributes attributes, typename T>
 void serialize(auto &stream, const std::unique_ptr<T> &p_value, std::string_view field);
 
-template <field_attributes> void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value);
 template <field_attributes>
-void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value, std::string_view field);
+void serialize(auto &stream, const spb::detail::proto_label_repeated_like auto &value);
+template <field_attributes>
+void serialize(auto &stream, const spb::detail::proto_label_repeated_like auto &value,
+               std::string_view field);
 
 template <field_attributes>
 void serialize(auto &stream, const spb::detail::proto_label_repeated_fixed_size auto &value);
@@ -528,7 +530,7 @@ void serialize(auto &stream, const spb::detail::proto_field_bytes auto &value, s
 }
 
 template <field_attributes attributes>
-void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value, std::string_view field)
+void serialize(auto &stream, const spb::detail::proto_label_repeated_like auto &value, std::string_view field)
 {
     if (value.empty())
         return;
@@ -538,7 +540,7 @@ void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value
 }
 
 template <field_attributes attributes>
-void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value)
+void serialize(auto &stream, const spb::detail::proto_label_repeated_like auto &value)
 {
     using stream_type = std::remove_cvref_t<decltype(stream)>;
 

@@ -86,6 +86,9 @@ struct proto_attributes
     // [[deprecated]] attribute
     bool deprecated = false;
 
+    // field with no name
+    bool nested = false;
+
     // packed attribute for an array or message
     std::optional<bool> packed;
 };
