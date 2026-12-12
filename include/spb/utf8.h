@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <stdexcept>
 #include <string_view>
 
 namespace spb::detail::utf8
@@ -22,7 +21,7 @@ namespace spb::detail::utf8
 
 constexpr uint8_t ok = 0;
 
-inline uint32_t decode_point(uint32_t *state, uint32_t *codep, uint8_t byte)
+[[nodiscard]] inline uint32_t decode_point(uint32_t *state, uint32_t *codep, uint8_t byte)
 {
     static const uint8_t utf8d[] = {
         0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,   0,
@@ -67,7 +66,7 @@ inline uint32_t decode_point(uint32_t *state, uint32_t *codep, uint8_t byte)
  * @param utf8 output
  * @return size of output in bytes, 0 on error
  */
-inline uint32_t encode_point(uint32_t unicode, char utf8[4])
+[[nodiscard]] inline uint32_t encode_point(uint32_t unicode, char utf8[4])
 {
     if (unicode <= 0x7F)
     {
@@ -101,7 +100,7 @@ inline uint32_t encode_point(uint32_t unicode, char utf8[4])
     return 0;
 }
 
-inline bool is_valid(std::string_view str)
+[[nodiscard]] inline bool validate(std::string_view str) noexcept
 {
     constexpr size_t mask = (std::numeric_limits<size_t>::max() / 0xFFu) * 0x80u;
 
@@ -121,15 +120,9 @@ inline bool is_valid(std::string_view str)
     uint32_t state = ok;
     for (uint32_t codepoint; start < end; ++start)
     {
-        decode_point(&state, &codepoint, *start);
+        (void)decode_point(&state, &codepoint, *start);
     }
     return state == ok;
-}
-
-inline void validate(std::string_view value)
-{
-    if (!spb::detail::utf8::is_valid(std::string_view(value.data(), value.size()))) [[unlikely]]
-        throw std::runtime_error("invalid utf8 string");
 }
 
 } // namespace spb::detail::utf8

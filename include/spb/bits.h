@@ -10,7 +10,7 @@
 #include <cassert>
 #include <climits>
 #include <cstdint>
-#include <stdexcept>
+#include <type_traits>
 
 namespace spb::detail
 {
@@ -20,7 +20,7 @@ concept signed_int = std::is_signed_v<T> && std::is_integral_v<T>;
 template <typename T>
 concept unsigned_int = !std::is_signed_v<T> && std::is_integral_v<T>;
 
-static inline void check_if_value_fit_in_bits(signed_int auto value, uint32_t bits)
+[[nodiscard]] inline bool check_if_value_fit_in_bits(signed_int auto value, uint32_t bits)
 {
     assert(sizeof(value) * CHAR_BIT >= bits);
     assert(bits > 0);
@@ -28,18 +28,16 @@ static inline void check_if_value_fit_in_bits(signed_int auto value, uint32_t bi
     decltype(value) max = (1LL << (bits - 1)) - 1;
     decltype(value) min = -(1LL << (bits - 1));
 
-    if ((value < min) | (value > max)) [[unlikely]]
-        throw std::runtime_error("bitfield overflow");
+    return ((value >= min) & (value <= max));
 }
 
-static inline void check_if_value_fit_in_bits(unsigned_int auto value, uint32_t bits)
+[[nodiscard]] inline bool check_if_value_fit_in_bits(unsigned_int auto value, uint32_t bits)
 {
     assert(sizeof(value) * CHAR_BIT >= bits);
 
     decltype(value) max = (1LL << bits) - 1;
 
-    if (value > max) [[unlikely]]
-        throw std::runtime_error("bitfield overflow");
+    return (value <= max);
 }
 
 } // namespace spb::detail

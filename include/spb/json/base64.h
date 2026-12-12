@@ -8,6 +8,7 @@
 #pragma once
 
 #include "../concepts.h"
+#include "../status.h"
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -58,8 +59,8 @@ void base64_encode(auto &output, std::span<const std::byte> input)
 }
 
 template <typename istream>
-void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &stream,
-                          size_t max_output_size = 0)
+[[nodiscard]] spb::status base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &stream,
+                                               size_t max_output_size = 0)
 {
     static constexpr uint8_t decode_table[256] = {
         128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
@@ -87,10 +88,10 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
         output.clear();
 
     if (!stream.consume('"')) [[unlikely]]
-        throw std::runtime_error("expecting '\"'");
+        return spb::status::invalid_input_stream;
 
     if (stream.consume('"'))
-        return;
+        return spb::status::ok;
 
     auto mask = uint8_t(0);
 
@@ -100,7 +101,7 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
         auto length    = view.find('"');
         auto end_found = length < view.npos;
         if ((end_found && length % 4 != 0) || view.size() <= 4) [[unlikely]]
-            throw std::runtime_error("invalid base64");
+            return spb::status::invalid_base64;
 
         length = std::min(length, view.size());
 
@@ -114,14 +115,14 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
             if constexpr (spb::detail::proto_field_bytes_resizable<decltype(output)>)
             {
                 if (max_output_size && (output.size() + out_length > max_output_size)) [[unlikely]]
-                    throw std::length_error("bytes is too large");
+                    return spb::status::max_size_exceeded;
 
                 output.resize(output.size() + out_length);
             }
             else
             {
                 if (out_length > (output.size() - out_index)) [[unlikely]]
-                    throw std::runtime_error("too large base64");
+                    return spb::status::max_size_exceeded;
             }
 
             auto *p_out       = output.data() + out_index;
@@ -161,7 +162,7 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
             mask |= (v0 | v1 | v2 | v3);
             mask |= ((i1 == '=') & (i2 != '=')) ? 128 : 0;
             if (mask & 128) [[unlikely]]
-                throw std::runtime_error("invalid base64");
+                return spb::status::invalid_base64;
 
             auto padding_size   = (i1 == '=' ? 1 : 0) + (i2 == '=' ? 1 : 0);
             auto consumed_bytes = 3 - padding_size;
@@ -170,14 +171,14 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
             if constexpr (spb::detail::proto_field_bytes_resizable<decltype(output)>)
             {
                 if (max_output_size && (output.size() + consumed_bytes > max_output_size))
-                    throw std::length_error("bytes is too large");
+                    return spb::status::max_size_exceeded;
 
                 output.resize(output.size() + consumed_bytes);
             }
             else
             {
                 if (output.size() != out_index + consumed_bytes) [[unlikely]]
-                    throw std::runtime_error("too large base64");
+                    return spb::status::max_size_exceeded;
             }
             auto *p_out = output.data() + out_index;
             if (padding_size == 0)
@@ -195,7 +196,7 @@ void base64_decode_string(spb::detail::proto_field_bytes auto &output, istream &
             {
                 *p_out++ = std::byte((v0 << 2) | (v1 >> 4));
             }
-            return;
+            return spb::status::ok;
         }
     }
 }

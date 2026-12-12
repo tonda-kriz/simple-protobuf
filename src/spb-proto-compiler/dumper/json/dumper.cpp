@@ -173,9 +173,7 @@ void dump_cpp_serialize_enum_gen(std::ostream &stream, const proto_enum &my_enum
         stream << "\tcase " << full_name << "::" << field.name.get_name()
                << ":\n\t\treturn serialize_enum(stream, \"" << field.name.get_name() << "\"sv);\n";
     }
-    stream << "\tdefault:\n\t\tthrow std::system_error(std::make_error_code("
-              "std::errc::invalid_argument));\n";
-    stream << "\t}\n}\n\n";
+    stream << "\tdefault:\n\t\tstream.set_error(spb::status::invalid_enum_value);\n\t}\n}\n\n";
 }
 
 void dump_cpp_deserialize_enum_gen(std::ostream &stream, const proto_enum &my_enum,
@@ -223,11 +221,12 @@ void dump_cpp_deserialize_enum_gen(std::ostream &stream, const proto_enum &my_en
                << "::" << name << ";\n\t\t\t\t\treturn ;\n\t\t\t\t}\n";
     }
     stream << "\t\t\t\tbreak ;\n";
-    stream << "\t\t\t}\n\t\t\tthrow std::system_error(std::make_error_code("
-              "std::errc::invalid_argument));\n";
+    stream << "\t\t\t}\n\t\t\tstream.set_error(spb::status::invalid_enum_value);\n";
     stream << "\t\t},\n\t\t[&](spb::pb::detail::enum_type enum_int)\n\t\t{\n\t";
-    stream << "\t\t\tspb::pb::detail::check_enum_value_or_throw<" << full_name << ">(enum_int);\n";
+    stream << "\t\t\tif (spb::pb::detail::check_enum_value<" << full_name << ">(enum_int))\n";
     stream << "\t\t\t\tvalue = (" << full_name << ")enum_int;\n";
+    stream << "\t\t\telse\n";
+    stream << "\t\t\t\tstream.set_error(spb::status::invalid_enum_value);\n";
     stream << "\t\t}\n\t}, enum_value);\n}\n\n";
 }
 

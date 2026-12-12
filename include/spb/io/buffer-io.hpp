@@ -28,6 +28,7 @@ class buffered_reader
     buffer_index_type begin_index = 0;
     buffer_index_type end_index   = 0;
     bool eof_reached              = false;
+    bool error                    = false;
 
     auto bytes_in_buffer() const noexcept -> size_t
     {
@@ -49,25 +50,30 @@ class buffered_reader
         begin_index = 0;
     }
 
-    void read_buffer()
+    void read_buffer() noexcept
     {
         shift_data_to_start();
 
-        while (bytes_in_buffer() < buffer.size() && !eof_reached)
+        while (can_read() && bytes_in_buffer() < buffer.size())
         {
-            auto bytes_in =
-                static_cast<buffer_index_type>(on_read(&buffer[end_index], space_left_in_buffer()));
+            const auto bytes_in = on_read(&buffer[end_index], space_left_in_buffer());
+            error |= bytes_in == ReadError;
             eof_reached |= bytes_in == 0;
             end_index += bytes_in;
         }
     }
 
   public:
-    explicit buffered_reader(io::reader reader) : on_read(reader)
+    explicit buffered_reader(io::reader reader) noexcept : on_read(reader)
     {
     }
 
-    [[nodiscard]] auto view(size_t minimal_size) -> std::string_view
+    bool can_read() const
+    {
+        return !(eof_reached | error);
+    }
+
+    [[nodiscard]] auto view(size_t minimal_size) noexcept -> std::string_view
     {
         minimal_size = std::max<size_t>(minimal_size, 1U);
         if (bytes_in_buffer() < minimal_size)

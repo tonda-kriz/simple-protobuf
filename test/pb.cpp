@@ -226,7 +226,11 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
 
     {
         auto serialized = std::string();
-        auto writer = [&serialized](const void *data, size_t size) { serialized.append((char *)data, size); };
+        auto writer     = [&serialized](const void *data, size_t size)
+        {
+            serialized.append((char *)data, size);
+            return true;
+        };
         auto serialized_size = spb::pb::serialize(value, writer);
         auto size            = spb::pb::serialize_size(value);
         CHECK(serialized_size == size);
@@ -236,7 +240,11 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
 
     {
         auto serialized = std::string();
-        auto writer = [&serialized](const void *data, size_t size) { serialized.append((char *)data, size); };
+        auto writer     = [&serialized](const void *data, size_t size)
+        {
+            serialized.append((char *)data, size);
+            return true;
+        };
         auto serialized_size = spb::pb::serialize(value, writer, {.delimited = true});
         auto size            = spb::pb::serialize_size(value, {.delimited = true});
         CHECK(serialized_size == size);
@@ -362,8 +370,12 @@ void json_test(const T &value, std::string_view json, const spb::json::serialize
 
     {
         auto serialized = std::string();
-        auto writer = [&serialized](const void *data, size_t size) { serialized.append((char *)data, size); };
-        auto size   = spb::json::serialize(value, writer, options);
+        auto writer     = [&serialized](const void *data, size_t size)
+        {
+            serialized.append((char *)data, size);
+            return true;
+        };
+        auto size = spb::json::serialize(value, writer, options);
         CHECK(size == json.size());
         CHECK(serialized == json);
     }

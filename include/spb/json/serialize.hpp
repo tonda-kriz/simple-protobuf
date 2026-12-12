@@ -9,6 +9,7 @@
 
 #include "../concepts.h"
 
+#include "../status.h"
 #include "../to_from_chars.h"
 #include "base64.h"
 #include "field.hpp"
@@ -24,31 +25,42 @@
 #include <cstring>
 #include <memory>
 #include <spb/io/io.hpp>
-#include <stdexcept>
-#include <string>
 #include <string_view>
 #include <sys/types.h>
 #include <type_traits>
 
 namespace spb::json::detail
 {
-struct ostream_size
+struct ostream_buffer
 {
-    static constexpr bool size_only = true;
+    uint8_t *p_buffer;
+    const serialize_options options;
+    bool put_comma     = false;
+    spb::status status = spb::status::ok;
+    size_t indent      = 0;
+    size_t size        = 0;
 
-    const serialize_options options = {};
-    bool put_comma                  = false;
-    size_t indent                   = 0;
-    size_t size                     = 0;
-
-    void write(uint8_t) noexcept
+    void write(uint8_t byte) noexcept
     {
-        size += sizeof(uint8_t);
+        if (status != spb::status::ok) [[unlikely]]
+            return;
+
+        ++size;
+        if (p_buffer) [[likely]]
+            *p_buffer++ = byte;
     }
 
-    void write(const void *, size_t data_size) noexcept
+    void write(const void *data, size_t data_size) noexcept
     {
+        if (status != spb::status::ok) [[unlikely]]
+            return;
+
         size += data_size;
+        if (!p_buffer) [[unlikely]]
+            return;
+
+        memcpy(p_buffer, data, data_size);
+        p_buffer += data_size;
     }
 
     auto end() -> size_t
@@ -58,46 +70,22 @@ struct ostream_size
 
         return size;
     }
-};
 
-struct ostream_buffer
-{
-    static constexpr bool size_only = false;
-
-    const serialize_options options;
-    uint8_t *p_buffer;
-    bool put_comma = false;
-    size_t indent  = 0;
-
-    void write(uint8_t byte) noexcept
+    void set_error(spb::status error) noexcept
     {
-        *p_buffer++ = byte;
-    }
-
-    void write(const void *data, size_t data_size) noexcept
-    {
-        memcpy(p_buffer, data, data_size);
-        p_buffer += data_size;
-    }
-
-    auto end(uint8_t *start) -> size_t
-    {
-        if (options.pretty_print)
-            write('\n');
-
-        return p_buffer - start;
+        status = (status == spb::status::ok) ? error : status;
     }
 };
 
 struct ostream_writer
 {
-    static constexpr bool size_only = false;
-
-    const serialize_options options;
     const spb::io::writer on_write;
-    size_t size    = 0;
-    size_t indent  = 0;
-    bool put_comma = false;
+    const serialize_options options;
+
+    bool put_comma     = false;
+    spb::status status = spb::status::ok;
+    size_t size        = 0;
+    size_t indent      = 0;
 
     void write(uint8_t byte)
     {
@@ -106,8 +94,13 @@ struct ostream_writer
 
     void write(const void *data, size_t data_size)
     {
-        on_write(data, data_size);
-        size += data_size;
+        if (status != spb::status::ok) [[unlikely]]
+            return;
+
+        if (on_write(data, data_size)) [[likely]]
+            size += data_size;
+        else
+            status = spb::status::write_error;
     }
 
     auto end() -> size_t
@@ -116,6 +109,11 @@ struct ostream_writer
             write('\n');
 
         return size;
+    }
+
+    void set_error(spb::status error) noexcept
+    {
+        status = (status == spb::status::ok) ? error : status;
     }
 };
 
@@ -184,7 +182,8 @@ void write_unicode(auto &stream, uint32_t codepoint)
         auto size       = snprintf(buffer, sizeof(buffer), "\\u%04" PRIx16 "\\u%04" PRIx16, high, low);
         return stream.write(buffer, size);
     }
-    throw std::invalid_argument("invalid utf8");
+
+    stream.set_error(spb::status::invalid_utf8);
 }
 
 template <size_t N> void write_string(auto &stream, const char (&string)[N])
@@ -275,7 +274,7 @@ void write_escaped(auto &stream, std::string_view str)
     }
 
     if (state != spb::detail::utf8::ok) [[unlikely]]
-        throw std::runtime_error("invalid utf8");
+        stream.set_error(spb::status::invalid_utf8);
 }
 
 void put_newline(auto &stream)
@@ -439,10 +438,8 @@ void serialize_enum(auto &stream, std::string_view value)
 
 template <field_attributes attributes> void serialize(auto &stream, const std::string_view &value)
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
-
-    if constexpr (!stream_type::size_only && attributes.max_size)
-        check_size(value.size(), attributes.max_size);
+    if constexpr (attributes.max_size)
+        (void)spb::detail::check_size(stream, value.size(), attributes.max_size);
 
     stream.write('"');
     write_escaped(stream, value);
@@ -507,10 +504,8 @@ void serialize(auto &stream, const spb::detail::proto_field_string auto &value, 
 template <field_attributes attributes>
 void serialize(auto &stream, const spb::detail::proto_field_bytes auto &value)
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
-
-    if constexpr (!stream_type::size_only && attributes.max_size)
-        check_size(value.size(), attributes.max_size);
+    if constexpr (attributes.max_size)
+        (void)spb::detail::check_size(stream, value.size(), attributes.max_size);
 
     stream.write('"');
     base64_encode(stream, value);
@@ -540,10 +535,11 @@ void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value
 template <field_attributes attributes>
 void serialize(auto &stream, const spb::detail::proto_label_repeated auto &value)
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
-
-    if constexpr (!stream_type::size_only && attributes.max_count)
-        check_size(value.size(), attributes.max_count);
+    if constexpr (attributes.max_count)
+    {
+        if (!spb::detail::check_count(stream, value.size(), attributes.max_count)) [[unlikely]]
+            return;
+    }
 
     container_begin(stream, '[');
     for (const auto &v : value)
@@ -665,14 +661,6 @@ void serialize(auto &stream, const spb::detail::proto_enum auto &value, std::str
 {
     serialize_key(stream, field);
     serialize_value(stream, value);
-}
-
-template <field_attributes attributes>
-size_t serialize_size(const auto &value, const serialize_options &options)
-{
-    auto stream = ostream_size{options};
-    serialize<attributes>(stream, value);
-    return stream.end();
 }
 
 } // namespace spb::json::detail

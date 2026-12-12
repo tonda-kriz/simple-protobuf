@@ -11,8 +11,10 @@
 #include "../concepts.h"
 #include "../to_from_chars.h"
 #include "../utf8.h"
+#include "../validation.h"
 #include "base64.h"
 #include "field.hpp"
+#include "spb/status.h"
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -21,7 +23,6 @@
 #include <memory>
 #include <spb/io/buffer-io.hpp>
 #include <spb/io/io.hpp>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
@@ -95,6 +96,8 @@ struct istream_buffer
     const uint8_t *p_start;
     const uint8_t *p_end;
 
+    spb::status status = spb::status::ok;
+
     istream_buffer(const void *start, const void *end) noexcept
         : p_start((uint8_t *)start), p_end((uint8_t *)end)
     {
@@ -105,19 +108,39 @@ struct istream_buffer
     }
     [[nodiscard]] size_t size() const noexcept
     {
+        assert(p_start <= p_end);
         return p_end - p_start;
     }
     [[nodiscard]] bool empty() const noexcept
     {
-        return p_start >= p_end;
+        return size() == 0;
     }
-    void skip(size_t chars)
+    void set_error(spb::status error) noexcept
     {
-        assert(size() >= chars);
-        p_start += chars;
+        status = (status == spb::status::ok) ? error : status;
     }
-    [[nodiscard]] bool consume(char c)
+    bool has_error() const noexcept
     {
+        return status != spb::status::ok;
+    }
+
+    void skip(size_t size) noexcept
+    {
+        if (has_error()) [[unlikely]]
+            return;
+
+        if (this->size() < size) [[unlikely]]
+        {
+            set_error(spb::status::invalid_input_stream);
+            return;
+        }
+
+        p_start += size;
+    }
+    [[nodiscard]] bool consume(char c) noexcept
+    {
+        assert(c != 0);
+
         if (current_char() != c)
             return false;
 
@@ -141,12 +164,12 @@ struct istream_buffer
 
     [[nodiscard]] int current_char() const
     {
-        return (p_start < p_end) ? *p_start : 0;
+        return (p_start < p_end && !has_error()) ? *p_start : 0;
     }
 
     void skip_white_spaces() noexcept
     {
-        while (!empty() && isspace(*p_start))
+        while (!has_error() && !empty() && isspace(*p_start))
         {
             ++p_start;
         }
@@ -155,15 +178,15 @@ struct istream_buffer
     void consume_current_char()
     {
         if (empty()) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
-
-        ++p_start;
+            set_error(spb::status::invalid_input_stream);
+        else
+            ++p_start;
     }
 
     [[nodiscard]] auto view(size_t min_size, size_t max_size) -> std::string_view
     {
         if (size() < min_size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+            set_error(spb::status::invalid_input_stream);
 
         return {(char *)p_start, std::min(size(), max_size)};
     }
@@ -182,6 +205,8 @@ struct istream_reader
     }
 
   public:
+    spb::status status = spb::status::ok;
+
     istream_reader(spb::io::reader reader) : reader(reader)
     {
     }
@@ -191,10 +216,20 @@ struct istream_reader
         return m_consumed_size;
     }
 
+    void set_error(spb::status error) noexcept
+    {
+        status = (status == spb::status::ok) ? error : status;
+    }
+
+    bool has_error() noexcept
+    {
+        return status != spb::status::ok;
+    }
+
     [[nodiscard]] auto current_char() -> char
     {
         auto view = reader.view(1);
-        if (view.empty())
+        if (view.empty()) [[unlikely]]
             return 0;
 
         return view[0];
@@ -247,7 +282,7 @@ struct istream_reader
     {
         auto result = reader.view(max_size);
         if (result.size() < min_size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+            set_error(spb::status::invalid_enum_value);
 
         if (result.size() > max_size)
             result = result.substr(0, max_size);
@@ -258,9 +293,9 @@ struct istream_reader
     void consume_current_char()
     {
         if (current_char() == 0)
-            throw std::runtime_error("unexpected end of stream");
-
-        consume_bytes(1);
+            set_error(spb::status::invalid_input_stream);
+        else
+            consume_bytes(1);
     }
 
     void skip(size_t size) noexcept
@@ -310,7 +345,7 @@ void ignore_string_until_double_quota(auto &stream)
 void ignore_string(auto &stream)
 {
     if (!stream.consume('"')) [[unlikely]]
-        throw std::runtime_error(R"(expecting '"')");
+        return stream.set_error(spb::status::invalid_input_stream);
 
     if (stream.consume('"')) [[unlikely]]
         return;
@@ -324,7 +359,10 @@ auto deserialize_string_to_buffer(auto &stream, size_t min_size, size_t max_size
     assert(max_size < io::buffered_reader::BUFFER_SIZE);
 
     if (!stream.consume('"')) [[unlikely]]
-        throw std::runtime_error(R"(expecting '"')");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return {};
+    }
 
     // +1 for "
     auto view    = stream.view(1, max_size + 1);
@@ -359,12 +397,18 @@ auto unicode_from_hex(auto &stream) -> uint16_t
     const auto esc_size = 4U;
     auto unicode_view   = stream.view(esc_size, esc_size);
     if (unicode_view.size() < esc_size) [[unlikely]]
-        throw std::runtime_error("invalid escape sequence");
+    {
+        stream.set_error(spb::status::invalid_string_escape_sequence);
+        return {};
+    }
 
     auto value  = uint16_t(0);
     auto result = spb_std_emu::from_chars(unicode_view.data(), unicode_view.data() + esc_size, value, 16);
     if (result.ec != std::errc{} || result.ptr != unicode_view.data() + esc_size) [[unlikely]]
-        throw std::runtime_error("invalid escape sequence");
+    {
+        stream.set_error(spb::status::invalid_string_escape_sequence);
+        return {};
+    }
 
     stream.skip(esc_size);
     return value;
@@ -379,14 +423,19 @@ auto unescape_unicode(auto &stream, char utf8[4]) -> uint32_t
         auto low = unicode_from_hex(stream);
 
         if (low < 0xDC00 || low > 0xDFFF) [[unlikely]]
-            throw std::invalid_argument("invalid escape sequence");
+        {
+            stream.set_error(spb::status::invalid_string_escape_sequence);
+            return {};
+        }
 
         value = ((value - 0xD800) << 10) + (low - 0xDC00) + 0x10000;
     }
+
     if (auto result = spb::detail::utf8::encode_point(value, utf8); result != 0)
         return result;
 
-    throw std::runtime_error("invalid escape sequence");
+    stream.set_error(spb::status::invalid_string_escape_sequence);
+    return {};
 }
 
 auto unescape(auto &stream, char utf8[4]) -> uint32_t
@@ -422,7 +471,8 @@ auto unescape(auto &stream, char utf8[4]) -> uint32_t
     case 'u':
         return unescape_unicode(stream, utf8);
     default:
-        throw std::runtime_error("invalid escape sequence");
+        stream.set_error(spb::status::invalid_string_escape_sequence);
+        return {};
     }
 }
 
@@ -430,7 +480,10 @@ template <field_attributes attributes>
 void deserialize(auto &stream, spb::detail::proto_field_string auto &value)
 {
     if (!stream.consume('"')) [[unlikely]]
-        throw std::runtime_error(R"(expecting '"')");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
 
     if constexpr (spb::detail::proto_field_string_resizable<decltype(value)>)
     {
@@ -440,7 +493,7 @@ void deserialize(auto &stream, spb::detail::proto_field_string auto &value)
     auto append_to_value = [&](const char *str, size_t size)
     {
         if constexpr (attributes.max_size)
-            check_size(value.size() + size, attributes.max_size);
+            (void)spb::detail::check_size(stream, value.size() + size, attributes.max_size);
 
         if constexpr (spb::detail::proto_field_string_resizable<decltype(value)>)
         {
@@ -453,14 +506,14 @@ void deserialize(auto &stream, spb::detail::proto_field_string auto &value)
                 memcpy(value.data() + index, str, size);
                 index += size;
             }
-            else
+            else [[unlikely]]
             {
-                throw std::runtime_error("invalid string size");
+                stream.set_error(spb::status::invalid_string_size);
             }
         }
     };
 
-    for (;;)
+    while (!stream.has_error())
     {
         auto view  = stream.view(1, UINT32_MAX);
         auto found = view.find_first_of(R"("\)");
@@ -479,7 +532,7 @@ void deserialize(auto &stream, spb::detail::proto_field_string auto &value)
             if constexpr (!spb::detail::proto_field_string_resizable<decltype(value)>)
             {
                 if (index != value.size()) [[unlikely]]
-                    throw std::runtime_error("invalid string size");
+                    stream.set_error(spb::status::invalid_string_size);
             }
             return;
         }
@@ -487,7 +540,8 @@ void deserialize(auto &stream, spb::detail::proto_field_string auto &value)
         auto utf8_size = unescape(stream, utf8_buffer);
         append_to_value(utf8_buffer, utf8_size);
     }
-    spb::detail::utf8::validate(std::string_view(value.data(), value.size()));
+    if (!spb::detail::utf8::validate(std::string_view(value.data(), value.size()))) [[unlikely]]
+        stream.set_error(spb::status::invalid_utf8);
 }
 
 template <field_attributes> void deserialize(auto &stream, spb::detail::proto_field_int_or_float auto &value)
@@ -500,14 +554,14 @@ template <field_attributes> void deserialize(auto &stream, spb::detail::proto_fi
         auto view   = deserialize_string_to_buffer(stream, 1, 32, buffer);
         auto result = spb_std_emu::from_chars(view.data(), view.data() + view.size(), value);
         if (result.ec != std::errc{} || result.ptr != (view.data() + view.size())) [[unlikely]]
-            throw std::runtime_error("invalid number");
+            stream.set_error(spb::status::invalid_int_value);
 
         return;
     }
     auto view   = stream.view(1, 32);
     auto result = spb_std_emu::from_chars(view.data(), view.data() + view.size(), value);
     if (result.ec != std::errc{}) [[unlikely]]
-        throw std::runtime_error("invalid number");
+        stream.set_error(spb::status::invalid_int_value);
 
     stream.skip(result.ptr - view.data());
 }
@@ -524,7 +578,7 @@ template <field_attributes> void deserialize(auto &stream, bool &value)
     }
     else [[unlikely]]
     {
-        throw std::runtime_error("expecting 'true' or 'false'");
+        stream.set_error(spb::status::invalid_bool_value);
     }
 }
 
@@ -544,7 +598,10 @@ void deserialize(auto &stream, Container &value)
     }
 
     if (!stream.consume('[')) [[unlikely]]
-        throw std::runtime_error("expecting '['");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
 
     if (stream.consume(']'))
         return;
@@ -553,7 +610,10 @@ void deserialize(auto &stream, Container &value)
     {
         stream.skip_white_spaces();
         if constexpr (attributes.max_count)
-            check_size(value.size() + 1, attributes.max_count);
+        {
+            if (!spb::detail::check_count(stream, value.size() + 1, attributes.max_count)) [[unlikely]]
+                return;
+        }
 
         if constexpr (std::is_same_v<typename Container::value_type, bool>)
         {
@@ -570,7 +630,7 @@ void deserialize(auto &stream, Container &value)
 
     stream.skip_white_spaces();
     if (!stream.consume(']')) [[unlikely]]
-        throw std::runtime_error("expecting ']'");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 template <field_attributes attributes, spb::detail::proto_label_repeated_fixed_size Container>
@@ -587,7 +647,10 @@ void deserialize(auto &stream, Container &value)
     }
 
     if (!stream.consume('[')) [[unlikely]]
-        throw std::runtime_error("expecting '['");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
 
     for (size_t i = 0; i < value.size(); i++)
     {
@@ -606,7 +669,7 @@ void deserialize(auto &stream, Container &value)
     }
 
     if (!stream.consume(']')) [[unlikely]]
-        throw std::runtime_error("expecting ']'");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 template <field_attributes attributes>
@@ -618,7 +681,7 @@ void deserialize(auto &stream, spb::detail::proto_field_bytes auto &value)
         return;
     }
 
-    base64_decode_string(value, stream, attributes.max_size);
+    stream.set_error(base64_decode_string(value, stream, attributes.max_size));
 }
 
 template <field_attributes attributes, typename T> void deserialize_map_key(auto &stream, T &map_key)
@@ -633,6 +696,7 @@ template <field_attributes attributes, typename T> void deserialize_map_key(auto
         auto str_key_map = deserialize_string_to_buffer(stream, 1, 128, buffer);
         auto key_stream  = istream_buffer(str_key_map.data(), str_key_map.size());
         deserialize<attributes>(key_stream, map_key);
+        stream.set_error(key_stream.status);
     }
 }
 
@@ -649,7 +713,10 @@ template <field_attributes attributes> void deserialize(auto &stream, spb::detai
     }
 
     if (!stream.consume('{')) [[unlikely]]
-        throw std::runtime_error("expecting '{'");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
 
     if (stream.consume('}'))
         return;
@@ -661,7 +728,10 @@ template <field_attributes attributes> void deserialize(auto &stream, spb::detai
         deserialize_map_key<attributes>(stream, map_key);
         stream.skip_white_spaces();
         if (!stream.consume(':')) [[unlikely]]
-            throw std::runtime_error("expecting ':'");
+        {
+            stream.set_error(spb::status::invalid_input_stream);
+            return;
+        }
 
         stream.skip_white_spaces();
         auto map_value = mapped_type();
@@ -671,7 +741,7 @@ template <field_attributes attributes> void deserialize(auto &stream, spb::detai
     } while (stream.consume(','));
 
     if (!stream.consume('}')) [[unlikely]]
-        throw std::runtime_error("expecting '}'");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 template <field_attributes attributes, spb::detail::proto_label_optional Container>
@@ -718,7 +788,11 @@ void ignore_key_and_value(auto &stream)
     ignore_string(stream);
     stream.skip_white_spaces();
     if (!stream.consume(':')) [[unlikely]]
-        throw std::runtime_error("expecting ':'");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
+
     ignore_value(stream);
 }
 
@@ -739,7 +813,7 @@ void ignore_object(auto &stream)
     } while (stream.consume(','));
 
     if (!stream.consume('}'))
-        throw std::runtime_error("expecting '}'");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 void ignore_array(auto &stream)
@@ -757,7 +831,7 @@ void ignore_array(auto &stream)
     } while (stream.consume(','));
 
     if (!stream.consume(']')) [[unlikely]]
-        throw std::runtime_error("expecting ']");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 void ignore_number(auto &stream)
@@ -775,7 +849,7 @@ void ignore_bool(auto &stream)
 void ignore_null(auto &stream)
 {
     if (!stream.consume("null"sv)) [[unlikely]]
-        throw std::runtime_error("expecting 'null'");
+        stream.set_error(spb::status::invalid_input_stream);
 }
 
 void ignore_value(auto &stream)
@@ -803,7 +877,7 @@ template <field_attributes attributes, typename T> T deserialize_bitfield(auto &
 {
     auto value = T();
     deserialize<attributes>(stream, value);
-    spb::detail::check_if_value_fit_in_bits(value, bits);
+    spb::detail::check_if_value_fit_in_bits(stream, value, bits);
     return value;
 }
 
@@ -816,13 +890,16 @@ void deserialize_variant(auto &stream, T &variant)
 template <field_attributes> void deserialize(auto &stream, spb::detail::proto_message auto &value)
 {
     if (!stream.consume('{')) [[unlikely]]
-        throw std::runtime_error("expecting '{'");
+    {
+        stream.set_error(spb::status::invalid_input_stream);
+        return;
+    }
 
     stream.skip_white_spaces();
     if (stream.consume('}'))
         return;
 
-    for (;;)
+    while (!stream.has_error())
     {
         stream.skip_white_spaces();
         //- generated by the sprotoc
@@ -835,7 +912,7 @@ template <field_attributes> void deserialize(auto &stream, spb::detail::proto_me
         if (stream.consume('}'))
             return;
 
-        throw std::runtime_error("expecting '}' or ','");
+        stream.set_error(spb::status::invalid_input_stream);
     }
 }
 
@@ -844,7 +921,7 @@ auto deserialize_key(auto &stream, size_t min_size, size_t max_size, char *buffe
     stream.skip_white_spaces();
     auto key = deserialize_string_to_buffer(stream, min_size, max_size, buffer);
     if (!stream.consume(':')) [[unlikely]]
-        throw std::runtime_error("expecting ':'");
+        stream.set_error(spb::status::invalid_input_stream);
 
     stream.skip_white_spaces();
     return key;

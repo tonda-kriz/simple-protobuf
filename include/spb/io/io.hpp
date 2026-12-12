@@ -7,7 +7,9 @@
 
 #pragma once
 #include "function_ref.hpp"
+#include <cstddef>
 #include <cstdlib>
+#include <limits>
 
 namespace spb::io
 {
@@ -16,21 +18,22 @@ namespace spb::io
  *
  * @param[in] p_data input buffer
  * @param[in] size input buffer size
- * @throws any exception thrown will stop the `serialize` process and will be propagated to the
- *         caller of `spb::pb::serialize` or `spb::json::serialize`
+ * @return status
  */
-using writer = spb::detail::function_ref<void(const void *p_data, size_t size)>;
+using writer = spb::detail::function_ref<bool(const void *p_data, size_t size)>;
 
-//-
+constexpr auto ReadError = std::numeric_limits<std::size_t>::max();
+
 /**
  * @brief generic reader used to read up to `size` number of bytes into `p_data`
  *
  * @param p_data output buffer (this is never nullptr)
  * @param[in] size number of bytes to read (this is always > 0)
- * @return number of bytes copied into `p_data`, could be less than `size`. 0 indicates end-of-file
- * @throws any exception thrown will stop the `deserialize` process and will be propagated to the
- *         caller of `spb::pb::deserialize` or `spb::json::deserialize`
+ * @return number of bytes copied into `p_data`, could be less than `size`.
+ *         0 indicates end-of-file.
+ *         ReadError indicates read error.
+ *
  */
-using reader = spb::detail::function_ref<size_t(void *p_data, size_t size)>;
+using reader = spb::detail::function_ref<std::size_t(void *p_data, size_t size)>;
 
 } // namespace spb::io

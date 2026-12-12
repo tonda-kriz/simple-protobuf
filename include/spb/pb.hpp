@@ -12,8 +12,12 @@
 #include "pb/serialize.hpp"
 #include "spb/io/io.hpp"
 #include "spb/pb/wire-types.h"
+#include "spb/status.h"
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <new>
+#include <utility>
 
 namespace spb::pb
 {
@@ -39,93 +43,225 @@ struct deserialize_options
 };
 
 /**
- * @brief serialize message via writer
+ * @brief verify message (called automatically in all serialize(...) functions)
  *
- * @param[in] message to be serialized
- * @param[in] on_write function for handling the writes
- * @param[in] options
- * @return serialized size in bytes
- * @throws exceptions only from `on_write`
+ * @return status
  */
-size_t serialize(const auto &message, spb::io::writer on_write, const serialize_options &options = {})
-{
-    auto stream = detail::ostream_writer{on_write};
-    if (options.delimited)
-        detail::serialize_varint(stream, detail::serialize_size(message));
-
-    serialize_value(stream, message);
-    return stream.size;
-}
+[[nodiscard]] spb::status serialize_verify(const auto &message) noexcept;
 
 /**
  * @brief return protobuf serialized size in bytes
  *
- * @param[in] message to be serialized
- * @param[in] options
  * @return serialized size in bytes
  */
-[[nodiscard]] size_t serialize_size(const auto &message, const serialize_options &options = {})
+[[nodiscard]] size_t serialize_size(const auto &message, const serialize_options & = {}) noexcept;
+
+/**
+ * @brief serialize message via writer
+ *
+ * @return serialized size in bytes if status == status::ok
+ */
+[[nodiscard]] auto serialize(const auto &message, spb::io::writer, const std::nothrow_t &,
+                             const serialize_options & = {}) noexcept -> std::pair<spb::status, std::size_t>;
+
+/**
+ * @brief serialize message into buffer
+ *
+ * @return serialized size in bytes if status == status::ok
+ */
+[[nodiscard]] auto serialize(const auto &message, void *buffer, const std::nothrow_t &,
+                             const serialize_options & = {}) noexcept -> std::pair<spb::status, std::size_t>;
+
+/**
+ * @brief serialize message into container
+ *
+ * @param[out] result, serialized protobuf
+ * @return serialized size in bytes
+ * @example `auto serialized = std::vector<std::byte>();`
+ *          `spb::pb::serialize(message, serialized);`
+ */
+template <spb::resizable_container Container>
+[[nodiscard]] auto serialize(const auto &message, Container &result, const std::nothrow_t &,
+                             const serialize_options & = {}) noexcept -> std::pair<spb::status, std::size_t>;
+
+/**
+ * @brief deserialize message from buffer
+ *
+ * @return read bytes if status == status::ok
+ */
+[[nodiscard]] auto deserialize(auto &message, const void *buffer, std::size_t size, const std::nothrow_t &,
+                               const deserialize_options & = {}) noexcept
+    -> std::pair<spb::status, std::size_t>;
+
+/**
+ * @brief deserialize message from a reader
+ *
+ * @return read bytes if status == status::ok
+ */
+[[nodiscard]] auto deserialize(auto &message, spb::io::reader, const std::nothrow_t &,
+                               const deserialize_options & = {}) noexcept
+    -> std::pair<spb::status, std::size_t>;
+
+#if SPB_HAS_EXCEPTIONS
+/**
+ * @brief serialize message via writer
+ *
+ * @return serialized size in bytes
+ * @throws std::exception on error
+ */
+std::size_t serialize(const auto &message, spb::io::writer, const serialize_options & = {});
+
+/**
+ * @brief serialize message into buffer
+ *
+ * @return serialized size in bytes
+ * @throws std::exception on error
+ */
+std::size_t serialize(const auto &message, void *buffer, const serialize_options & = {});
+
+/**
+ * @brief serialize message into container
+ *
+ * @return serialized size in bytes
+ * @throws std::exception on error
+ */
+template <spb::resizable_container Container>
+std::size_t serialize(const auto &message, Container &result, const serialize_options & = {});
+
+/**
+ * @brief serialize message into container
+ *
+ * @return serialized message
+ * @throws std::exception on error
+ * @example `auto serialized_message = spb::pb::serialize<std::vector<std::byte>>(message);`
+ */
+template <spb::resizable_container Container = std::string>
+[[nodiscard]] Container serialize(const auto &message, const serialize_options & = {});
+
+/**
+ * @brief deserialize message from buffer
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ */
+std::size_t deserialize(auto &message, const void *buffer, std::size_t size,
+                        const deserialize_options & = {});
+
+/**
+ * @brief deserialize message from a reader
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ */
+std::size_t deserialize(auto &message, spb::io::reader, const deserialize_options & = {});
+
+/**
+ * @brief deserialize message from a container
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ * @example `auto serialized = std::vector<std::byte>( ... );`
+ *          `auto message = Message();`
+ *          `spb::pb::deserialize(message, serialized);`
+ */
+template <typename Message, spb::size_container Container>
+std::size_t deserialize(Message &, const Container &, const deserialize_options & = {});
+
+/**
+ * @brief deserialize message from a container
+ *
+ * @return deserialized message
+ * @throws std::exception on error
+ * @example `auto serialized = std::vector<std::byte>( ... );`
+ *          `auto message = spb::pb::deserialize<Message>(serialized);`
+ */
+template <typename Message, spb::size_container Container>
+[[nodiscard]] Message deserialize(const Container &protobuf, const deserialize_options & = {});
+
+/**
+ * @brief deserialize message from a reader
+ *
+ * @return deserialized message
+ * @throws std::exception on error
+ */
+template <typename Message>
+[[nodiscard]] Message deserialize(spb::io::reader, const deserialize_options & = {});
+#endif
+
+[[nodiscard]] spb::status serialize_verify(const auto &message) noexcept
+{
+    auto stream = detail::ostream_verify();
+    serialize_value(stream, message);
+    return stream.status;
+}
+
+[[nodiscard]] size_t serialize_size(const auto &message, const serialize_options &options) noexcept
 {
     const auto size = detail::serialize_size(message);
     return (options.delimited) ? size + detail::serialize_varint_size(size) : size;
 }
 
-size_t serialize(const auto &message, void *buffer, const serialize_options &options = {})
+[[nodiscard]] auto serialize(const auto &message, spb::io::writer on_write, const std::nothrow_t &,
+                             const serialize_options &options) noexcept -> std::pair<spb::status, std::size_t>
 {
-    const auto start = (uint8_t *)buffer;
-    auto stream      = detail::ostream_buffer((uint8_t *)buffer);
+    const auto status          = serialize_verify(message);
+    const auto size            = detail::serialize_size(message);
+    const auto serialized_size = options.delimited ? size + detail::serialize_varint_size(size) : size;
+
+    if (status != spb::status::ok) [[unlikely]]
+        return {status, serialized_size};
+
+    auto stream = detail::ostream_writer{on_write};
     if (options.delimited)
-        detail::serialize_varint(stream, detail::serialize_size(message));
+        detail::serialize_varint(stream, size);
 
     serialize_value(stream, message);
-    return stream.p_buffer - start;
+    return {stream.status, serialized_size};
 }
 
-/**
- * @brief serialize message into protobuf
- *
- * @param[in] message to be serialized
- * @param[in] options
- * @param[out] result serialized protobuf
- * @return serialized size in bytes
- * @throws std::runtime_error on error
- * @example `auto serialized = std::vector< std::byte >();`
- *          `spb::pb::serialize( message, serialized );`
- */
+[[nodiscard]] auto serialize(const auto &message, void *buffer, const std::nothrow_t &,
+                             const serialize_options &options) noexcept -> std::pair<spb::status, std::size_t>
+{
+    const auto status          = serialize_verify(message);
+    const auto size            = detail::serialize_size(message);
+    const auto serialized_size = options.delimited ? size + detail::serialize_varint_size(size) : size;
+
+    if (status != spb::status::ok) [[unlikely]]
+        return {status, serialized_size};
+
+    auto stream = detail::ostream_buffer((uint8_t *)buffer);
+    if (options.delimited)
+        detail::serialize_varint(stream, size);
+
+    serialize_value(stream, message);
+    return {spb::status::ok, serialized_size};
+}
+
 template <spb::resizable_container Container>
-size_t serialize(const auto &message, Container &result, const serialize_options &options = {})
+[[nodiscard]] auto serialize(const auto &message, Container &result, const std::nothrow_t &,
+                             const serialize_options &options) noexcept -> std::pair<spb::status, std::size_t>
 {
     static_assert(sizeof(*result.data()) == sizeof(uint8_t));
 
+    const auto status          = serialize_verify(message);
     const auto size            = detail::serialize_size(message);
     const auto serialized_size = options.delimited ? size + detail::serialize_varint_size(size) : size;
+
+    if (status != spb::status::ok) [[unlikely]]
+        return {status, serialized_size};
+
     result.resize(serialized_size);
     auto stream = detail::ostream_buffer((uint8_t *)result.data());
     if (options.delimited)
         detail::serialize_varint(stream, size);
 
     serialize_value(stream, message);
-    return result.size();
+    return {spb::status::ok, result.size()};
 }
 
-/**
- * @brief serialize message into protobuf
- *
- * @param[in] message to be serialized
- * @param[in] options
- * @return serialized protobuf
- * @throws std::runtime_error on error
- * @example `auto serialized_message = spb::pb::serialize< std::vector< std::byte > >( message );`
- */
-template <spb::resizable_container Container = std::string>
-[[nodiscard]] Container serialize(const auto &message, const serialize_options &options = {})
-{
-    auto result = Container();
-    serialize(message, result, options);
-    return result;
-}
-
-size_t deserialize(auto &message, const void *buffer, size_t size, const deserialize_options &options = {})
+[[nodiscard]] auto deserialize(auto &message, const void *buffer, size_t size, const std::nothrow_t &,
+                               const deserialize_options &options) noexcept
+    -> std::pair<spb::status, std::size_t>
 {
     detail::istream_buffer stream((const uint8_t *)buffer, size);
     if (options.delimited)
@@ -133,23 +269,18 @@ size_t deserialize(auto &message, const void *buffer, size_t size, const deseria
         const auto substream_length = read_varint<uint32_t>(stream);
         auto substream              = stream.sub_stream(substream_length);
         deserialize<detail::serialize_mode{}>(substream, message);
+        stream.set_error(substream.status);
     }
     else
     {
         deserialize<detail::serialize_mode{}>(stream, message);
     }
-    return size - stream.size();
+    return {stream.status, size - stream.size()};
 }
 
-/**
- * @brief deserialize message from protobuf
- *
- * @param[in] reader function for handling reads
- * @param[in] options
- * @param[out] message deserialized message
- * @throws std::runtime_error on error
- */
-size_t deserialize(auto &message, spb::io::reader reader, const deserialize_options &options = {})
+[[nodiscard]] auto deserialize(auto &message, spb::io::reader reader, const std::nothrow_t &,
+                               const deserialize_options &options) noexcept
+    -> std::pair<spb::status, std::size_t>
 {
     detail::istream_reader stream{reader};
     if (options.delimited)
@@ -157,62 +288,80 @@ size_t deserialize(auto &message, spb::io::reader reader, const deserialize_opti
         const auto substream_length = read_varint<uint32_t>(stream);
         auto substream              = stream.sub_stream(substream_length);
         deserialize<detail::serialize_mode{}>(substream, message);
+        stream.set_error(substream.status);
     }
     else
     {
         deserialize<detail::serialize_mode{}>(stream, message);
     }
-    return stream.consumed_size();
+    return {stream.status, stream.consumed_size()};
 }
 
-/**
- * @brief deserialize message from protobuf
- *
- * @param[in] protobuf string with protobuf
- * @param[in] options
- * @param[out] message deserialized message
- * @throws std::runtime_error on error
- * @example `auto serialized = std::vector< std::byte >( ... );`
- *          `auto message = Message();`
- *          `spb::pb::deserialize( message, serialized );`
- */
+#if SPB_HAS_EXCEPTIONS
+std::size_t serialize(const auto &message, spb::io::writer on_write, const serialize_options &options)
+{
+    const auto [status, size] = serialize(message, on_write, std::nothrow, options);
+    throw_if_error(status);
+    return size;
+}
+
+size_t serialize(const auto &message, void *buffer, const serialize_options &options)
+{
+    const auto [status, size] = serialize(message, buffer, std::nothrow, options);
+    throw_if_error(status);
+    return size;
+}
+
+template <spb::resizable_container Container>
+size_t serialize(const auto &message, Container &result, const serialize_options &options)
+{
+    const auto [status, size] = serialize(message, result, std::nothrow, options);
+    throw_if_error(status);
+    return size;
+}
+
+template <spb::resizable_container Container>
+[[nodiscard]] Container serialize(const auto &message, const serialize_options &options)
+{
+    auto result = Container();
+    serialize(message, result, options);
+    return result;
+}
+
+size_t deserialize(auto &message, const void *buffer, size_t size, const deserialize_options &options)
+{
+    const auto [status, result] = deserialize(message, buffer, size, std::nothrow, options);
+    throw_if_error(status);
+    return result;
+}
+
+size_t deserialize(auto &message, spb::io::reader reader, const deserialize_options &options)
+{
+    const auto [status, size] = deserialize(message, reader, std::nothrow, options);
+    throw_if_error(status);
+    return size;
+}
+
 template <typename Message, spb::size_container Container>
-size_t deserialize(Message &message, const Container &protobuf, const deserialize_options &options = {})
+size_t deserialize(Message &message, const Container &protobuf, const deserialize_options &options)
 {
     return deserialize(message, protobuf.data(), protobuf.size(), options);
 }
 
-/**
- * @brief deserialize message from protobuf
- *
- * @param[in] protobuf serialized protobuf
- * @param[in] options
- * @return deserialized message
- * @throws std::runtime_error on error
- * @example `auto serialized = std::vector< std::byte >( ... );`
- *          `auto message = spb::pb::deserialize< Message >( serialized );`
- */
 template <typename Message, spb::size_container Container>
-[[nodiscard]] Message deserialize(const Container &protobuf, const deserialize_options &options = {})
+[[nodiscard]] Message deserialize(const Container &protobuf, const deserialize_options &options)
 {
     auto message = Message{};
     deserialize(message, protobuf.data(), protobuf.size(), options);
     return message;
 }
 
-/**
- * @brief deserialize message from reader
- *
- * @param[in] reader function for handling reads
- * @param[in] options
- * @return deserialized message
- * @throws std::runtime_error on error
- */
 template <typename Message>
-[[nodiscard]] Message deserialize(spb::io::reader reader, const deserialize_options &options = {})
+[[nodiscard]] Message deserialize(spb::io::reader reader, const deserialize_options &options)
 {
     auto message = Message{};
     deserialize(message, reader, options);
     return message;
 }
+#endif
 } // namespace spb::pb

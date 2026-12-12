@@ -7,8 +7,8 @@
 
 #pragma once
 
+#include "../status.h"
 #include <cstdint>
-#include <stdexcept>
 
 namespace spb::pb::detail
 {
@@ -16,7 +16,7 @@ using enum_type = int32_t;
 
 enum class tag_type : uint32_t
 {
-    invalid = 0
+    eof = 0,
 };
 
 //- https://protobuf.dev/programming-guides/encoding/
@@ -60,28 +60,38 @@ struct serialize_mode
     size_t max_size         = 0;
 };
 
-constexpr auto make_packed(scalar_encoder a) noexcept -> scalar_encoder
+[[nodiscard]] inline auto wire_type_from_tag(tag_type tag) -> wire_type
+{
+    return wire_type(std::uint32_t(tag) & 0x07);
+}
+
+[[nodiscard]] inline auto field_from_tag(tag_type tag) -> std::uint32_t
+{
+    return std::uint32_t(tag) >> 3;
+}
+
+[[nodiscard]] constexpr auto make_packed(scalar_encoder a) noexcept -> scalar_encoder
 {
     return scalar_encoder(a | scalar_encoder::packed);
 }
 
-constexpr auto is_packed(scalar_encoder a) noexcept -> bool
+[[nodiscard]] constexpr auto is_packed(scalar_encoder a) noexcept -> bool
 {
     return (a & scalar_encoder::packed) == scalar_encoder::packed;
 }
 
-constexpr auto reset_packed(serialize_mode a) noexcept -> serialize_mode
+[[nodiscard]] constexpr auto reset_packed(serialize_mode a) noexcept -> serialize_mode
 {
     a.encoder = scalar_encoder(a.encoder & ~scalar_encoder::packed);
     return a;
 }
 
-constexpr auto encoder_type(scalar_encoder a) noexcept -> scalar_encoder
+[[nodiscard]] constexpr auto encoder_type(scalar_encoder a) noexcept -> scalar_encoder
 {
     return scalar_encoder(a & 0x07);
 }
 
-constexpr auto to_wire_type(scalar_encoder a) noexcept -> wire_type
+[[nodiscard]] constexpr auto to_wire_type(scalar_encoder a) noexcept -> wire_type
 {
     switch (encoder_type(a))
     {
@@ -92,12 +102,6 @@ constexpr auto to_wire_type(scalar_encoder a) noexcept -> wire_type
     default:
         return wire_type::varint;
     }
-}
-
-inline void check_size(size_t size, size_t max_size)
-{
-    if (size > max_size) [[unlikely]]
-        throw std::length_error("field is too large");
 }
 
 } // namespace spb::pb::detail

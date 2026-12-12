@@ -9,7 +9,10 @@
 
 #include "../bits.h"
 #include "../concepts.h"
+#include "../status.h"
 #include "../utf8.h"
+#include "../validation.h"
+#include "validation.h"
 #include "wire-types.h"
 #include <climits>
 #include <cstddef>
@@ -27,84 +30,94 @@ namespace spb::pb::detail
 
 struct istream_reader
 {
-    size_t bytes_left;
-    size_t consumed_bytes = 0;
+    std::size_t bytes_left;
+    std::size_t consumed_bytes = 0;
     spb::io::reader on_read;
+    spb::status status = spb::status::ok;
 
-    istream_reader(spb::io::reader reader, size_t size = std::numeric_limits<size_t>::max()) noexcept
+    istream_reader(spb::io::reader reader,
+                   std::size_t size = std::numeric_limits<std::size_t>::max()) noexcept
         : bytes_left(size), on_read(reader)
     {
     }
-    size_t consumed_size() const noexcept
+    std::size_t consumed_size() const noexcept
     {
         return consumed_bytes;
     }
-    size_t size() const noexcept
+    std::size_t size() const noexcept
     {
-        return bytes_left;
+        return status == spb::status::ok ? bytes_left : 0;
     }
     bool empty() const noexcept
     {
-        return bytes_left == 0;
+        return size() == 0;
     }
-
-    [[nodiscard]] size_t read(void *data, size_t data_size)
+    void set_error(spb::status error) noexcept
+    {
+        status = (status == spb::status::ok) ? error : status;
+    }
+    [[nodiscard]] std::size_t read(void *data, std::size_t data_size)
     {
         data_size = std::min(data_size, size());
         if (data_size == 0) [[unlikely]]
             return 0;
 
         const auto size = on_read(data, data_size);
+        if (size == io::ReadError) [[unlikely]]
+        {
+            set_error(spb::status::read_error);
+            return 0;
+        }
+
         bytes_left -= size;
         consumed_bytes += size;
         return size;
     }
 
-    [[nodiscard]] uint8_t read_byte_or_throw()
+    template <typename T> [[nodiscard]] T read_byte_or(T value)
     {
         uint8_t result;
-
-        if (read(&result, sizeof(result)) != sizeof(result)) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
-
-        return result;
+        return read(&result, sizeof(result)) == sizeof(result) ? result : value;
     }
 
-    [[nodiscard]] int read_byte_or_eof()
-    {
-        uint8_t result;
-        return read(&result, sizeof(result)) == sizeof(result) ? result : -1;
-    }
-
-    void read_exact_or_throw(void *data, size_t data_size)
+    bool read_exact(void *data, std::size_t data_size)
     {
         while (data_size > 0)
         {
             auto chunk_size = read(data, data_size);
             if (chunk_size == 0) [[unlikely]]
-                throw std::runtime_error("unexpected end of stream");
+            {
+                set_error(spb::status::invalid_input_stream);
+                return false;
+            }
 
             data_size -= chunk_size;
         }
+        return true;
     }
 
-    [[nodiscard]] istream_reader sub_stream(size_t sub_size)
+    [[nodiscard]] istream_reader sub_stream(std::size_t sub_size)
     {
         if (size() < sub_size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+        {
+            set_error(spb::status::invalid_input_stream);
+            return istream_reader(on_read, 0);
+        }
 
         bytes_left -= sub_size;
         consumed_bytes += sub_size;
         return istream_reader(on_read, sub_size);
     }
 
-    void skip_or_throw(size_t size)
+    void skip(std::size_t size)
     {
         uint8_t buffer[128];
         while (size > 0)
         {
             const auto chunk_size = std::min(size, sizeof(buffer));
-            read_exact_or_throw(buffer, chunk_size);
+            if (!read_exact(buffer, chunk_size)) [[unlikely]]
+                return;
+
             size -= chunk_size;
         }
     }
@@ -114,24 +127,30 @@ struct istream_buffer
 {
     const uint8_t *p_start;
     const uint8_t *p_end;
+    spb::status status = spb::status::ok;
 
     istream_buffer(const uint8_t *start, const uint8_t *end) noexcept : p_start(start), p_end(end)
     {
         assert(start <= end);
     }
-    istream_buffer(const uint8_t *start, size_t size) noexcept : p_start(start), p_end(start + size)
+    istream_buffer(const uint8_t *start, std::size_t size) noexcept : p_start(start), p_end(start + size)
     {
     }
-    size_t size() const noexcept
+    std::size_t size() const noexcept
     {
-        return p_end - p_start;
+        assert(p_start <= p_end);
+        return (status == spb::status::ok) ? p_end - p_start : 0;
     }
     bool empty() const noexcept
     {
-        return p_start >= p_end;
+        return size() == 0;
+    }
+    void set_error(spb::status error) noexcept
+    {
+        status = (status == spb::status::ok) ? error : status;
     }
 
-    [[nodiscard]] size_t read(void *data, size_t data_size) noexcept
+    [[nodiscard]] std::size_t read(void *data, std::size_t data_size) noexcept
     {
         data_size = std::min(data_size, size());
         memcpy(data, p_start, data_size);
@@ -139,42 +158,43 @@ struct istream_buffer
         return data_size;
     }
 
-    [[nodiscard]] uint8_t read_byte_or_throw()
+    template <typename T> [[nodiscard]] T read_byte_or(T value) noexcept
     {
-        if (p_start >= p_end) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
-
-        return *p_start++;
-    }
-
-    [[nodiscard]] int read_byte_or_eof() noexcept
-    {
-        if (p_start < p_end) [[likely]]
+        if (size() > 0) [[likely]]
             return *p_start++;
 
-        return -1;
+        return value;
     }
 
-    void read_exact_or_throw(void *data, size_t data_size)
+    bool read_exact(void *data, std::size_t data_size)
     {
-        if (read(data, data_size) != data_size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+        if (read(data, data_size) == data_size) [[likely]]
+            return true;
+
+        set_error(spb::status::invalid_input_stream);
+        return false;
     }
 
-    [[nodiscard]] istream_buffer sub_stream(size_t sub_size)
+    [[nodiscard]] istream_buffer sub_stream(std::size_t sub_size)
     {
         if (size() < sub_size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+        {
+            set_error(spb::status::invalid_input_stream);
+            return istream_buffer(nullptr, nullptr);
+        }
 
         const auto sub_start = p_start;
         p_start += sub_size;
         return istream_buffer(sub_start, sub_size);
     }
 
-    void skip_or_throw(size_t size)
+    void skip(std::size_t size)
     {
         if (this->size() < size) [[unlikely]]
-            throw std::runtime_error("unexpected end of stream");
+        {
+            set_error(spb::status::invalid_input_stream);
+            return;
+        }
 
         p_start += size;
     }
@@ -182,62 +202,42 @@ struct istream_buffer
 
 void skip(auto &stream, wire_type);
 
-template <typename T> void check_enum_value_or_throw(enum_type);
-
-template <serialize_mode, size_t ordinal, typename T>
+template <serialize_mode, std::size_t ordinal, typename T>
 void deserialize_variant(auto &stream, T &variant, wire_type type);
 
 template <serialize_mode, typename T>
-auto deserialize_bitfield(auto &stream, uint32_t bits, wire_type type) -> T;
+auto deserialize_bitfield(auto &stream, std::uint32_t bits, wire_type type) -> T;
 
-[[nodiscard]] inline auto wire_type_from_tag(tag_type tag) -> wire_type
+uint8_t read_byte_or_error(auto &stream)
 {
-    return wire_type(uint32_t(tag) & 0x07);
-}
+    const auto result = stream.read_byte_or(-1);
+    if (result >= 0) [[likely]]
+        return (uint8_t)result;
 
-[[nodiscard]] inline auto field_from_tag(tag_type tag) -> uint32_t
-{
-    return uint32_t(tag) >> 3;
-}
-
-inline void check_tag_or_throw(tag_type tag)
-{
-    if (field_from_tag(tag) == 0) [[unlikely]]
-        throw std::runtime_error("invalid field id");
-}
-
-inline void check_wire_type_or_throw(wire_type type1, wire_type type2)
-{
-    if (type1 != type2) [[unlikely]]
-        throw std::runtime_error("invalid wire type");
-}
-
-void check_if_empty_or_throw(auto &stream)
-{
-    if (!stream.empty()) [[unlikely]]
-        throw std::runtime_error("unexpected data in stream");
+    stream.set_error(spb::status::invalid_input_stream);
+    return 0;
 }
 
 [[nodiscard]] auto read_tag_or_eof(auto &stream) -> tag_type
 {
-    auto byte_or_eof = stream.read_byte_or_eof();
+    const auto byte_or_eof = stream.read_byte_or(-1);
     if (byte_or_eof < 0) [[unlikely]]
-        return tag_type::invalid;
+        return tag_type::eof;
 
     auto byte = (uint8_t)(byte_or_eof);
-    auto tag  = (uint32_t)(byte & 0x7F);
+    auto tag  = (std::uint32_t)(byte & 0x7F);
 
-    for (size_t shift = CHAR_BIT - 1; (byte & 0x80) != 0; shift += CHAR_BIT - 1)
+    for (std::size_t shift = CHAR_BIT - 1; (byte & 0x80) != 0; shift += CHAR_BIT - 1)
     {
         if (shift >= sizeof(tag) * CHAR_BIT) [[unlikely]]
-            throw std::runtime_error("invalid tag");
+            stream.set_error(spb::status::invalid_tag);
 
-        byte = stream.read_byte_or_throw();
-        tag |= uint64_t(byte & 0x7F) << shift;
+        byte = read_byte_or_error(stream);
+        tag |= std::uint64_t(byte & 0x7F) << shift;
     }
 
     const auto result = tag_type(tag);
-    check_tag_or_throw(result);
+    check_tag(stream, result);
     return result;
 }
 
@@ -245,24 +245,25 @@ template <typename T> [[nodiscard]] auto read_varint(auto &stream) -> T
 {
     if constexpr (std::is_same_v<T, bool>)
     {
-        switch (stream.read_byte_or_throw())
+        switch (stream.read_byte_or(-1))
         {
         case 0:
             return false;
         case 1:
             return true;
         default:
-            throw std::runtime_error("invalid varint for bool");
+            [[unlikely]] stream.set_error(spb::status::invalid_bool_value);
+            return false;
         }
     }
     else
     {
-        auto value = uint64_t(0);
+        auto value = std::uint64_t(0);
 
         for (auto shift = 0U; shift < sizeof(value) * CHAR_BIT; shift += CHAR_BIT - 1)
         {
-            uint8_t byte = stream.read_byte_or_throw();
-            value |= uint64_t(byte & 0x7F) << shift;
+            uint8_t byte = read_byte_or_error(stream);
+            value |= std::uint64_t(byte & 0x7F) << shift;
             if ((byte & 0x80) == 0)
             {
                 if constexpr (std::is_signed_v<T> && sizeof(T) < sizeof(value))
@@ -288,7 +289,8 @@ template <typename T> [[nodiscard]] auto read_varint(auto &stream) -> T
                 break;
             }
         }
-        throw std::runtime_error("invalid varint");
+        stream.set_error(spb::status::invalid_int_value);
+        return 0;
     }
 }
 
@@ -325,57 +327,56 @@ template <typename T, typename signedT, typename unsignedT> auto create_tmp_var(
 }
 
 template <serialize_mode mode, typename T>
-auto deserialize_bitfield(auto &stream, uint32_t bits, wire_type type) -> T
+auto deserialize_bitfield(auto &stream, std::uint32_t bits, wire_type type) -> T
 {
     auto value = T();
     if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::svarint)
     {
-        check_wire_type_or_throw(type, wire_type::varint);
-
+        check_wire_type(stream, type, wire_type::varint);
         auto tmp = read_varint<std::make_unsigned_t<T>>(stream);
         value    = T((tmp >> 1) ^ (~(tmp & 1) + 1));
     }
     else if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::varint)
     {
-        check_wire_type_or_throw(type, wire_type::varint);
+        check_wire_type(stream, type, wire_type::varint);
         value = read_varint<T>(stream);
     }
     else if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::i32)
     {
-        static_assert(sizeof(T) <= sizeof(uint32_t));
+        static_assert(sizeof(T) <= sizeof(std::uint32_t));
 
-        check_wire_type_or_throw(type, wire_type::fixed32);
+        check_wire_type(stream, type, wire_type::fixed32);
 
-        if constexpr (sizeof(value) == sizeof(uint32_t))
+        if constexpr (sizeof(value) == sizeof(std::uint32_t))
         {
-            stream.read_exact_or_throw(&value, sizeof(value));
+            stream.read_exact(&value, sizeof(value));
         }
         else
         {
-            auto tmp = create_tmp_var<T, int32_t, uint32_t>();
-            stream.read_exact_or_throw(&tmp, sizeof(tmp));
-            spb::detail::check_if_value_fit_in_bits(tmp, bits);
+            auto tmp = create_tmp_var<T, int32_t, std::uint32_t>();
+            stream.read_exact(&tmp, sizeof(tmp));
+            spb::detail::check_if_value_fit_in_bits(stream, tmp, bits);
             value = T(tmp);
         }
     }
     else if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::i64)
     {
-        static_assert(sizeof(T) <= sizeof(uint64_t));
-        check_wire_type_or_throw(type, wire_type::fixed64);
+        static_assert(sizeof(T) <= sizeof(std::uint64_t));
+        check_wire_type(stream, type, wire_type::fixed64);
 
-        if constexpr (sizeof(value) == sizeof(uint64_t))
+        if constexpr (sizeof(value) == sizeof(std::uint64_t))
         {
-            stream.read_exact_or_throw(&value, sizeof(value));
+            stream.read_exact(&value, sizeof(value));
         }
         else
         {
-            auto tmp = create_tmp_var<T, int64_t, uint64_t>();
-            stream.read_exact_or_throw(&tmp, sizeof(tmp));
-            spb::detail::check_if_value_fit_in_bits(tmp, bits);
+            auto tmp = create_tmp_var<T, int64_t, std::uint64_t>();
+            stream.read_exact(&tmp, sizeof(tmp));
+            spb::detail::check_if_value_fit_in_bits(stream, tmp, bits);
             value = T(tmp);
         }
     }
-    spb::detail::check_if_value_fit_in_bits(value, bits);
+    spb::detail::check_if_value_fit_in_bits(stream, value, bits);
     return value;
 }
 
@@ -386,10 +387,10 @@ void deserialize(auto &stream, spb::detail::proto_enum auto &value, wire_type ty
 
     if constexpr (!is_packed(mode.encoder))
     {
-        check_wire_type_or_throw(type, wire_type::varint);
+        check_wire_type(stream, type, wire_type::varint);
     }
     const auto int_enum = read_varint<enum_type>(stream);
-    check_enum_value_or_throw<T>(int_enum);
+    check_enum_value<T>(stream, int_enum);
     value = (T)int_enum;
 }
 
@@ -402,7 +403,7 @@ void deserialize(auto &stream, spb::detail::proto_field_int_or_float auto &value
     {
         if constexpr (!is_packed(mode.encoder))
         {
-            check_wire_type_or_throw(type, wire_type::varint);
+            check_wire_type(stream, type, wire_type::varint);
         }
         auto tmp = read_varint<std::make_unsigned_t<T>>(stream);
         value    = T((tmp >> 1) ^ (~(tmp & 1) + 1));
@@ -411,39 +412,39 @@ void deserialize(auto &stream, spb::detail::proto_field_int_or_float auto &value
     {
         if constexpr (!is_packed(mode.encoder))
         {
-            check_wire_type_or_throw(type, wire_type::varint);
+            check_wire_type(stream, type, wire_type::varint);
         }
         value = read_varint<T>(stream);
     }
     else if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::i32)
     {
-        static_assert(sizeof(T) <= sizeof(uint32_t));
+        static_assert(sizeof(T) <= sizeof(std::uint32_t));
 
         if constexpr (!is_packed(mode.encoder))
         {
-            check_wire_type_or_throw(type, wire_type::fixed32);
+            check_wire_type(stream, type, wire_type::fixed32);
         }
-        if constexpr (sizeof(value) == sizeof(uint32_t))
+        if constexpr (sizeof(value) == sizeof(std::uint32_t))
         {
-            stream.read_exact_or_throw(&value, sizeof(value));
+            stream.read_exact(&value, sizeof(value));
         }
         else
         {
             if constexpr (std::is_signed_v<T>)
             {
                 auto tmp = int32_t(0);
-                stream.read_exact_or_throw(&tmp, sizeof(tmp));
+                stream.read_exact(&tmp, sizeof(tmp));
                 if (tmp > std::numeric_limits<T>::max() || tmp < std::numeric_limits<T>::min()) [[unlikely]]
-                    throw std::runtime_error("int overflow");
+                    stream.set_error(spb::status::int_overflow);
 
                 value = T(tmp);
             }
             else
             {
-                auto tmp = uint32_t(0);
-                stream.read_exact_or_throw(&tmp, sizeof(tmp));
+                auto tmp = std::uint32_t(0);
+                stream.read_exact(&tmp, sizeof(tmp));
                 if (tmp > std::numeric_limits<T>::max()) [[unlikely]]
-                    throw std::runtime_error("int overflow");
+                    stream.set_error(spb::status::int_overflow);
 
                 value = T(tmp);
             }
@@ -451,32 +452,32 @@ void deserialize(auto &stream, spb::detail::proto_field_int_or_float auto &value
     }
     else if constexpr (scalar_encoder(mode.encoder) == scalar_encoder::i64)
     {
-        static_assert(sizeof(T) <= sizeof(uint64_t));
+        static_assert(sizeof(T) <= sizeof(std::uint64_t));
         if constexpr (!is_packed(mode.encoder))
         {
-            check_wire_type_or_throw(type, wire_type::fixed64);
+            check_wire_type(stream, type, wire_type::fixed64);
         }
-        if constexpr (sizeof(value) == sizeof(uint64_t))
+        if constexpr (sizeof(value) == sizeof(std::uint64_t))
         {
-            stream.read_exact_or_throw(&value, sizeof(value));
+            stream.read_exact(&value, sizeof(value));
         }
         else
         {
             if constexpr (std::is_signed_v<T>)
             {
                 auto tmp = int64_t(0);
-                stream.read_exact_or_throw(&tmp, sizeof(tmp));
+                stream.read_exact(&tmp, sizeof(tmp));
                 if (tmp > std::numeric_limits<T>::max() || tmp < std::numeric_limits<T>::min()) [[unlikely]]
-                    throw std::runtime_error("int overflow");
+                    stream.set_error(spb::status::int_overflow);
 
                 value = T(tmp);
             }
             else
             {
-                auto tmp = uint64_t(0);
-                stream.read_exact_or_throw(&tmp, sizeof(tmp));
+                auto tmp = std::uint64_t(0);
+                stream.read_exact(&tmp, sizeof(tmp));
                 if (tmp > std::numeric_limits<T>::max()) [[unlikely]]
-                    throw std::runtime_error("int overflow");
+                    stream.set_error(spb::status::int_overflow);
 
                 value = T(tmp);
             }
@@ -494,9 +495,12 @@ void deserialize(auto &stream, Container &p_value, wire_type type)
 template <serialize_mode mode>
 void deserialize(auto &stream, spb::detail::proto_field_string auto &value, wire_type type)
 {
-    check_wire_type_or_throw(type, wire_type::length_delimited);
+    check_wire_type(stream, type, wire_type::length_delimited);
     if constexpr (mode.max_size)
-        check_size(stream.size(), mode.max_size);
+    {
+        if (!spb::detail::check_size(stream, stream.size(), mode.max_size)) [[unlikely]]
+            return;
+    }
 
     if constexpr (spb::detail::proto_field_string_resizable<decltype(value)>)
     {
@@ -505,10 +509,14 @@ void deserialize(auto &stream, spb::detail::proto_field_string auto &value, wire
     else
     {
         if (value.size() != stream.size()) [[unlikely]]
-            throw std::runtime_error("invalid string size");
+        {
+            stream.set_error(spb::status::invalid_string_size);
+            return;
+        }
     }
-    stream.read_exact_or_throw(value.data(), stream.size());
-    spb::detail::utf8::validate(std::string_view(value.data(), value.size()));
+    stream.read_exact(value.data(), stream.size());
+    if (!spb::detail::utf8::validate(std::string_view(value.data(), value.size()))) [[unlikely]]
+        stream.set_error(spb::status::invalid_utf8);
 }
 
 template <serialize_mode mode, typename T>
@@ -521,10 +529,13 @@ void deserialize(auto &stream, std::unique_ptr<T> &value, wire_type type)
 template <serialize_mode mode>
 void deserialize(auto &stream, spb::detail::proto_field_bytes auto &value, wire_type type)
 {
-    check_wire_type_or_throw(type, wire_type::length_delimited);
+    check_wire_type(stream, type, wire_type::length_delimited);
 
     if constexpr (mode.max_size)
-        check_size(stream.size(), mode.max_size);
+    {
+        if (!spb::detail::check_size(stream, stream.size(), mode.max_size)) [[unlikely]]
+            return;
+    }
 
     if constexpr (spb::detail::proto_field_bytes_resizable<decltype(value)>)
     {
@@ -533,9 +544,12 @@ void deserialize(auto &stream, spb::detail::proto_field_bytes auto &value, wire_
     else
     {
         if (stream.size() != value.size()) [[unlikely]]
-            throw std::runtime_error("invalid bytes size");
+        {
+            stream.set_error(spb::status::invalid_bytes_size);
+            return;
+        }
     }
-    stream.read_exact_or_throw(value.data(), stream.size());
+    stream.read_exact(value.data(), stream.size());
 }
 
 template <serialize_mode mode, spb::detail::proto_label_repeated Container>
@@ -546,7 +560,10 @@ void deserialize_packed(auto &stream, Container &value)
     while (!stream.empty())
     {
         if constexpr (mode.max_count)
-            check_size(value.size() + 1, mode.max_count);
+        {
+            if (!spb::detail::check_count(stream, value.size() + 1, mode.max_count)) [[unlikely]]
+                return;
+        }
 
         if constexpr (std::is_same_v<typename Container::value_type, bool>)
         {
@@ -566,7 +583,7 @@ void deserialize_packed(auto &stream, Container &value)
 
     using value_type = typename Container::value_type;
 
-    for (size_t i = 0; i < value.size(); i++)
+    for (std::size_t i = 0; i < value.size(); i++)
     {
         if constexpr (std::is_same_v<value_type, bool>)
         {
@@ -579,7 +596,7 @@ void deserialize_packed(auto &stream, Container &value)
             value[i] = tmp;
         }
     }
-    check_if_empty_or_throw(stream);
+    spb::detail::check_if_empty(stream, stream);
 }
 
 template <serialize_mode mode, spb::detail::proto_label_repeated_fixed_size Container>
@@ -587,7 +604,7 @@ void deserialize(auto &stream, Container &value, wire_type type)
 {
     static_assert(is_packed(mode.encoder), "repeated field with fixed size has to have attribute 'packed'");
 
-    check_wire_type_or_throw(type, wire_type::length_delimited);
+    check_wire_type(stream, type, wire_type::length_delimited);
     deserialize_packed<mode>(stream, value);
 }
 
@@ -601,7 +618,10 @@ void deserialize(auto &stream, Container &value, wire_type type)
     else
     {
         if constexpr (mode.max_count)
-            check_size(value.size() + 1, mode.max_count);
+        {
+            if (!spb::detail::check_count(stream, value.size() + 1, mode.max_count)) [[unlikely]]
+                return;
+        }
 
         if constexpr (std::is_same_v<typename Container::value_type, bool>)
         {
@@ -624,17 +644,17 @@ void deserialize(auto &stream, spb::detail::proto_map auto &value, wire_type typ
     constexpr auto key_encoder   = serialize_mode{.encoder = mode.encoder};
     constexpr auto value_encoder = serialize_mode{.encoder = mode.encoder2};
 
-    check_wire_type_or_throw(type, wire_type::length_delimited);
+    check_wire_type(stream, type, wire_type::length_delimited);
 
     auto pair                 = std::pair<key_type, mapped_type>();
     auto key_or_value_defined = false;
     while (!stream.empty())
     {
-        const auto tag          = tag_type(read_varint<uint32_t>(stream));
+        const auto tag          = tag_type(read_varint<std::uint32_t>(stream));
         const auto field_number = field_from_tag(tag);
         const auto field_type   = wire_type_from_tag(tag);
 
-        check_tag_or_throw(tag);
+        check_tag(stream, tag);
 
         switch (field_number)
         {
@@ -647,10 +667,11 @@ void deserialize(auto &stream, spb::detail::proto_map auto &value, wire_type typ
             {
                 if (field_type == wire_type::length_delimited)
                 {
-                    const auto size = read_varint<uint32_t>(stream);
+                    const auto size = read_varint<std::uint32_t>(stream);
                     auto substream  = stream.sub_stream(size);
                     deserialize<key_encoder>(substream, pair.first, field_type);
-                    check_if_empty_or_throw(substream);
+                    stream.set_error(substream.status);
+                    spb::detail::check_if_empty(stream, substream);
                 }
                 else
                 {
@@ -668,20 +689,21 @@ void deserialize(auto &stream, spb::detail::proto_map auto &value, wire_type typ
             {
                 if (field_type == wire_type::length_delimited)
                 {
-                    const auto size = read_varint<uint32_t>(stream);
+                    const auto size = read_varint<std::uint32_t>(stream);
                     auto substream  = stream.sub_stream(size);
                     deserialize<value_encoder>(substream, pair.second, field_type);
-                    check_if_empty_or_throw(substream);
+                    stream.set_error(substream.status);
+                    spb::detail::check_if_empty(stream, substream);
                 }
                 else [[unlikely]]
                 {
-                    throw std::runtime_error("invalid field");
+                    stream.set_error(spb::status::invalid_input_stream);
                 }
             }
             key_or_value_defined = true;
             break;
         default:
-            throw std::runtime_error("invalid field");
+            stream.set_error(spb::status::invalid_input_stream);
         }
     }
     if (key_or_value_defined) [[likely]]
@@ -690,7 +712,7 @@ void deserialize(auto &stream, spb::detail::proto_map auto &value, wire_type typ
     }
 }
 
-template <serialize_mode mode, size_t ordinal, typename T>
+template <serialize_mode mode, std::size_t ordinal, typename T>
 void deserialize_variant(auto &stream, T &variant, wire_type type)
 {
     deserialize<mode>(stream, variant.template emplace<ordinal>(), type);
@@ -699,21 +721,22 @@ void deserialize_variant(auto &stream, T &variant, wire_type type)
 template <serialize_mode>
 void deserialize(auto &stream, spb::detail::proto_message auto &value, wire_type type)
 {
-    check_wire_type_or_throw(type, wire_type::length_delimited);
+    check_wire_type(stream, type, wire_type::length_delimited);
 
     while (!stream.empty())
     {
         const auto tag = read_tag_or_eof(stream);
-        if (tag == tag_type::invalid)
+        if (tag == tag_type::eof)
             return;
 
         const auto field_type = wire_type_from_tag(tag);
         if (field_type == wire_type::length_delimited)
         {
-            const auto size = read_varint<uint32_t>(stream);
+            const auto size = read_varint<std::uint32_t>(stream);
             auto substream  = stream.sub_stream(size);
             deserialize_value(substream, value, tag);
-            check_if_empty_or_throw(substream);
+            stream.set_error(substream.status);
+            spb::detail::check_if_empty(stream, substream);
         }
         else
         {
@@ -731,15 +754,15 @@ void skip(auto &stream, wire_type type)
     switch (type)
     {
     case wire_type::varint:
-        return (void)read_varint<uint64_t>(stream);
+        return (void)read_varint<std::uint64_t>(stream);
     case wire_type::length_delimited:
-        return stream.skip_or_throw(stream.size());
+        return stream.skip(stream.size());
     case wire_type::fixed32:
-        return stream.skip_or_throw(sizeof(uint32_t));
+        return stream.skip(sizeof(std::uint32_t));
     case wire_type::fixed64:
-        return stream.skip_or_throw(sizeof(uint64_t));
+        return stream.skip(sizeof(std::uint64_t));
     default:
-        throw std::runtime_error("invalid wire type");
+        stream.set_error(spb::status::invalid_wire_type);
     }
 }
 } // namespace spb::pb::detail
