@@ -1,10 +1,11 @@
 #include "common.h"
+#include <new>
 #include <string>
 
 int main()
 {
     std::string buffer;
     const auto book = init_message();
-    const auto size = spb::json::serialize(book, buffer);
-    return size > 0 ? 0 : 1;
+    const auto size = spb::json::serialize(book, buffer, std::nothrow);
+    return size ? 0 : 1;
 }

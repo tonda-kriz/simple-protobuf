@@ -1,3 +1,4 @@
+#include <new>
 #define ANKERL_NANOBENCH_IMPLEMENT
 #include "../nanobench.h"
 #include "common.h"
@@ -10,53 +11,55 @@ int main()
 
     const auto book = init_message();
 
-    ankerl::nanobench::Bench().minEpochIterations(100000).run("spb-pb-serialize",
-                                                              [&]
-                                                              {
-                                                                  auto size =
-                                                                      spb::pb::serialize(book, buffer);
-                                                                  ankerl::nanobench::doNotOptimizeAway(size);
-                                                              });
+    ankerl::nanobench::Bench().minEpochIterations(100000).run(
+        "spb-pb-serialize",
+        [&]
+        {
+            const auto status = spb::pb::serialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
+        });
 
-    ankerl::nanobench::Bench().minEpochIterations(100000).run("spb-pb-init-serialize",
-                                                              [&buffer]
-                                                              {
-                                                                  const auto book = init_message();
-                                                                  auto size =
-                                                                      spb::pb::serialize(book, buffer);
-                                                                  ankerl::nanobench::doNotOptimizeAway(size);
-                                                              });
+    ankerl::nanobench::Bench().minEpochIterations(100000).run(
+        "spb-pb-init-serialize",
+        [&buffer]
+        {
+            const auto book   = init_message();
+            const auto status = spb::pb::serialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
+        });
 
     ankerl::nanobench::Bench().minEpochIterations(100000).run(
         "spb-pb-deserialize",
         [&]
         {
-            const auto book = spb::pb::deserialize<AddressBook>(buffer);
-            ankerl::nanobench::doNotOptimizeAway(book);
+            AddressBook book;
+            const auto status = spb::pb::deserialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
         });
 
-    ankerl::nanobench::Bench().minEpochIterations(100000).run("spb-json-serialize",
-                                                              [&]
-                                                              {
-                                                                  auto size =
-                                                                      spb::json::serialize(book, buffer);
-                                                                  ankerl::nanobench::doNotOptimizeAway(size);
-                                                              });
+    ankerl::nanobench::Bench().minEpochIterations(100000).run(
+        "spb-json-serialize",
+        [&]
+        {
+            const auto status = spb::json::serialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
+        });
 
-    ankerl::nanobench::Bench().minEpochIterations(100000).run("spb-json-init-serialize",
-                                                              [&buffer]
-                                                              {
-                                                                  const auto book = init_message();
-                                                                  auto size =
-                                                                      spb::json::serialize(book, buffer);
-                                                                  ankerl::nanobench::doNotOptimizeAway(size);
-                                                              });
+    ankerl::nanobench::Bench().minEpochIterations(100000).run(
+        "spb-json-init-serialize",
+        [&buffer]
+        {
+            const auto book = init_message();
+            auto status     = spb::json::serialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
+        });
 
     ankerl::nanobench::Bench().minEpochIterations(100000).run(
         "spb-json-deserialize",
         [&]
         {
-            const auto book = spb::json::deserialize<AddressBook>(buffer);
-            ankerl::nanobench::doNotOptimizeAway(book);
+            AddressBook book;
+            const auto status = spb::json::deserialize(book, buffer, std::nothrow);
+            ankerl::nanobench::doNotOptimizeAway(status);
         });
 }
