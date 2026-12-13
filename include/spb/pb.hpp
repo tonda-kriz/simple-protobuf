@@ -227,9 +227,6 @@ template <typename Message>
         detail::serialize_varint(stream, detail::serialize_size(message));
 
     serialize_value(stream, message);
-    if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::make_unexpected(stream.status);
-
     return stream.p_buffer - (uint8_t *)buffer;
 }
 
@@ -252,9 +249,6 @@ template <spb::resizable_container Container>
         detail::serialize_varint(stream, size);
 
     serialize_value(stream, message);
-    if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::make_unexpected(stream.status);
-
     return serialized_size;
 }
 
