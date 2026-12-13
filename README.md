@@ -121,7 +121,7 @@ int main() {
 
 ## Dependencies
 
-* C++20 compiler.
+* C++20 compiler
   * CI-tested on Linux, macOS, and Windows (Win32, x64, ARM64) with GCC 12+, Clang 14+, AppleClang, and MSVC 19.44+
 * CMake (for build integration)
 * Standard C++ library
