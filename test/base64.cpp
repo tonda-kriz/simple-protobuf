@@ -2,6 +2,7 @@
 #include <cctype>
 #include <spb/json/deserialize.hpp>
 #include <spb/json/serialize.hpp>
+#include <stdexcept>
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest.h"
 #include <spb/json/base64.h>
@@ -10,7 +11,7 @@ namespace
 {
 auto base64_encode_size(std::string_view value) -> size_t
 {
-    auto stream = spb::json::detail::ostream_size{};
+    auto stream = spb::json::detail::ostream_buffer{nullptr, {}};
     spb::json::detail::base64_encode(stream,
                                      {reinterpret_cast<const std::byte *>(value.data()), value.size()});
     return stream.size;
@@ -20,7 +21,7 @@ auto base64_encode(std::string_view value) -> std::string
 {
     auto encode_size = base64_encode_size(value);
     auto result      = std::string(encode_size, '\0');
-    auto stream      = spb::json::detail::ostream_buffer{{}, reinterpret_cast<uint8_t *>(result.data())};
+    auto stream      = spb::json::detail::ostream_buffer{reinterpret_cast<uint8_t *>(result.data()), {}};
     spb::json::detail::base64_encode(stream,
                                      {reinterpret_cast<const std::byte *>(value.data()), value.size()});
     return result;
@@ -41,8 +42,11 @@ auto base64_decode(std::string_view value) -> std::string
     auto stream = spb::json::detail::istream_buffer(value.data(), value.size());
     auto result = std::vector<std::byte>();
 
-    spb::json::detail::base64_decode_string(result, stream);
-    REQUIRE_THROWS((void)stream.view(1, 1));
+    if (spb::json::detail::base64_decode_string(result, stream) != spb::status::ok)
+        throw std::runtime_error("invalid base64");
+
+    REQUIRE(stream.empty());
+    REQUIRE(!stream.has_error());
 
     return {std::string(reinterpret_cast<const char *>(result.data()),
                         reinterpret_cast<const char *>(result.data() + result.size()))};
@@ -53,8 +57,11 @@ template <size_t N> auto base64_decode_fixed(std::string_view value) -> std::str
     auto stream = spb::json::detail::istream_buffer(value.data(), value.size());
     auto result = std::array<std::byte, N>();
 
-    spb::json::detail::base64_decode_string(result, stream);
-    REQUIRE_THROWS((void)stream.view(1, 1));
+    if (spb::json::detail::base64_decode_string(result, stream) != spb::status::ok)
+        throw std::runtime_error("invalid base64");
+
+    REQUIRE(stream.empty());
+    REQUIRE(!stream.has_error());
 
     return {std::string(reinterpret_cast<const char *>(result.data()),
                         reinterpret_cast<const char *>(result.data() + result.size()))};

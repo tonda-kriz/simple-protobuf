@@ -1,9 +1,11 @@
 #include "common.h"
+#include <new>
 #include <string>
 
 int main()
 {
     std::string buffer(127, '-');
-    const auto book = spb::pb::deserialize<AddressBook>(buffer);
-    return book.people.empty() ? 0 : 1;
+    AddressBook book;
+    const auto status = spb::pb::deserialize(book, buffer, std::nothrow);
+    return status ? 0 : 1;
 }

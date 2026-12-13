@@ -206,19 +206,18 @@ void dump_cpp_serialize_message_gen(std::ostream &stream, const proto_file &file
     stream << "}\n\n";
 }
 
-void dump_cpp_check_enum_value_or_throw(std::ostream &stream, const proto_enum &my_enum,
-                                        std::string_view full_name)
+void dump_cpp_check_enum_value(std::ostream &stream, const proto_enum &my_enum, std::string_view full_name)
 {
     stream << "template<>\n";
 
     if (my_enum.fields.empty())
     {
-        stream << "void check_enum_value_or_throw<" << full_name << ">(enum_type)\n";
+        stream << "bool check_enum_value<" << full_name << ">(enum_type) noexcept\n";
         stream << "{\n\treturn ;\n}\n\n";
         return;
     }
 
-    stream << "void check_enum_value_or_throw<" << full_name << ">(enum_type value)\n{\n";
+    stream << "bool check_enum_value<" << full_name << ">(enum_type value) noexcept\n{\n";
     stream << "\tstatic_assert(sizeof(enum_type) >= sizeof(" << full_name << "));\n\n";
     stream << "\tswitch(value)\n\t{\n";
 
@@ -230,9 +229,9 @@ void dump_cpp_check_enum_value_or_throw(std::ostream &stream, const proto_enum &
 
         stream << "\tcase (enum_type)" << full_name << "::" << field.name.get_name() << ":\n";
     }
-    stream << "\t\treturn ;\n"
+    stream << "\t\treturn true;\n"
            << "\tdefault:\n"
-           << "\t\tthrow std::system_error(std::make_error_code(std::errc::invalid_argument));\n";
+           << "\t\treturn false;\n";
     stream << "\t}\n}\n\n";
 }
 
@@ -316,7 +315,7 @@ void dump_pb_cpp(const proto_file &file, const std::filesystem::path &header_fil
 {
     dump_cpp_includes(stream, header_file.string());
     dump_cpp_open_namespace(stream, "spb::pb::detail");
-    dump_cpp(stream, file, dump_cpp_serialize_message_gen, dump_cpp_check_enum_value_or_throw);
+    dump_cpp(stream, file, dump_cpp_serialize_message_gen, dump_cpp_check_enum_value);
     dump_cpp(stream, file, dump_cpp_deserialize_message_gen, nullptr);
     dump_cpp(stream, file, dump_cpp_serialize_message, nullptr);
     dump_cpp_close_namespace(stream, "spb::pb::detail");

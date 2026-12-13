@@ -3,7 +3,6 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![C++20](https://img.shields.io/badge/C++-20-blue)](https://en.cppreference.com/w/cpp/20)
 [![CMake](https://img.shields.io/badge/build-CMake-064F8C)](https://cmake.org/)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/tonda-kriz/simple-protobuf)
 [![Linux-build](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-linux-tests.yml/badge.svg)](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-linux-tests.yml)
 [![Windows-build](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-windows-tests.yml/badge.svg)](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-windows-tests.yml)
 [![Mac-build](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-macos-tests.yml/badge.svg)](https://github.com/tonda-kriz/simple-protobuf/actions/workflows/ci-macos-tests.yml)
@@ -16,9 +15,9 @@
 
 ### Usage
 
-1. Write standard `.proto` files (proto2 or proto3).
-2. Run the included **`sprotoc`** tool to generate clean C++ source files (`.pb.h` + `.pb.cc`).
-3. Serialize to **Protobuf** (wire-compatible) or **JSON** (Google-compatible) with one function call.
+1. Write standard `.proto` files (proto2 or proto3)
+2. Run the included **`sprotoc`** tool to generate clean C++ source files (`.pb.h` + `.pb.cc`)
+3. Serialize to **Protobuf** (wire-compatible) or **JSON** (Google-compatible) with one function call
 
 ### Example
 
@@ -108,19 +107,22 @@ int main() {
 
 ## Features
 
-* Fully self-contained, no `protoc`, no `Google libs`, no `external` dependencies - instead it uses its own proto-compiler called `sprotoc`.
+* Fully self-contained, no `protoc`, no `Google libs`, no `external` dependencies - instead it uses its own proto-compiler called `sprotoc`
 * Full `proto2`/`proto3` support (no editions)
-* Generates clean, modern C++ with `std::optional`, `std::vector`, and `enum class`.
+* Generates clean, modern C++ with `std::optional`, `std::vector`, `std::string`, and `enum class`
 * Protobuf wire format is 100% compatible with Google libraries, Python, Go, Java...
 * JSON serialization is compatible with Google's JSON mapping
-* Embedded-friendly: the library itself performs `zero heap allocations` - only user data (dynamic strings/vectors) may allocate, which can be eliminated with for [example](example/generated/etl.pb.h) [ETL](https://github.com/ETLCPP/etl) or `static strings/vectors` (std::array<...>)
+* Embedded-friendly:
+  * the library itself performs `zero heap allocations` - only user data (dynamic strings/vectors) may allocate, which can be eliminated with for [example](example/generated/etl.pb.h) [ETL](https://github.com/ETLCPP/etl) or `static strings/vectors` (`std::array<...>`)
+  * Works with or `without C++ exceptions`
 * Highly configurable via [options](doc/options.md)
   * `max_count` for `repeated fields` and `max_size` for `bytes`/`string`
   * Supports user-defined types (including bitfields and embedded containers), see [spb_options.proto](example/proto/spb_options.proto) with generated [spb_options.pb.h](example/generated/spb_options.pb.h)
 
 ## Dependencies
 
-* C++ compiler with C++20 support
+* C++20 compiler
+  * CI-tested on Linux, macOS, and Windows (Win32, x64, ARM64) with GCC 12+, Clang 14+, AppleClang, and MSVC 19.44+
 * CMake (for build integration)
 * Standard C++ library
 * Optional: clang-format for code formatting
@@ -144,11 +146,11 @@ int main() {
 | `map`      | `std::map<KeyT, ValueT>` | |
 | `oneof`    | `std::variant<std::monostate, ...>` | |
 
-**All types** can be user-specified, see [options](doc/options.md).
+**All types** can be user-specified, see [options](doc/options.md)
 
 ## Examples
 
-See the [example](example/) directory.
+See the [example](example/) directory
 
 ## Doc
 
@@ -162,9 +164,9 @@ _Fast as [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf),
 
 Measured on `Linux/i7-8650U CPU @ 1.90GHz` with GCC 16.1.1 `-flto -O2` using [nanobench](https://github.com/martinus/nanobench).
 
-* Protobuf serialization/deserialization: **As fast as** [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf).
-* JSON serialization/deserialization: **~8x faster** than [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf).
-* Binary size (stripped executables): **As tiny as** [nanopb](https://github.com/nanopb/nanopb), which makes it ideal for Embedded systems.
+* Protobuf serialization/deserialization: **As fast as** [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf)
+* JSON serialization/deserialization: **~8x faster** than [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf)
+* Binary size (stripped executables): **As tiny as** [nanopb](https://github.com/nanopb/nanopb), which makes it ideal for Embedded systems
 
 ![Speed benchmark](benchmark/img/speed-benchmark.png)
 ![Size benchmark](benchmark/img/file-size-benchmark.png)

@@ -8,7 +8,9 @@
 #pragma once
 
 #include "../concepts.h"
+#include "../status.h"
 #include "../utf8.h"
+#include "../validation.h"
 #include "wire-types.h"
 #include <cstddef>
 #include <cstdint>
@@ -20,36 +22,56 @@
 
 namespace spb::pb::detail
 {
+
+struct ostream_verify
+{
+    spb::status status = spb::status::ok;
+
+    void write(const void *, std::size_t) noexcept
+    {
+    }
+
+    void write(uint8_t) noexcept
+    {
+    }
+
+    void set_error(spb::status error) noexcept
+    {
+        status = (status == spb::status::ok) ? error : status;
+    }
+};
+
 struct ostream_size
 {
-    static constexpr bool size_only = true;
-    size_t size;
+    static constexpr auto status = spb::status::ok;
+    std::size_t size;
 
-    void write(const void *, size_t data_size)
+    void write(const void *, std::size_t data_size) noexcept
     {
         size += data_size;
     }
 
-    void write(uint8_t)
+    void write(uint8_t) noexcept
     {
         ++size;
     }
 };
+
 struct ostream_buffer
 {
-    static constexpr bool size_only = false;
+    static constexpr auto status = spb::status::ok;
     uint8_t *p_buffer;
 
     explicit ostream_buffer(void *buffer) : p_buffer((uint8_t *)buffer)
     {
     }
 
-    void write(uint8_t byte)
+    void write(uint8_t byte) noexcept
     {
         *p_buffer++ = byte;
     }
 
-    void write(const void *data, size_t size)
+    void write(const void *data, std::size_t size) noexcept
     {
         memcpy(p_buffer, data, size);
         p_buffer += size;
@@ -58,34 +80,43 @@ struct ostream_buffer
 
 struct ostream_writer
 {
-    static constexpr bool size_only = false;
     spb::io::writer on_write;
-    size_t size = 0;
+    std::size_t size   = 0;
+    spb::status status = spb::status::ok;
 
     explicit ostream_writer(spb::io::writer writer) : on_write(writer)
     {
     }
 
-    void write(uint8_t byte)
+    void write(uint8_t byte) noexcept
     {
         write(&byte, 1);
     }
 
-    void write(const void *data, size_t data_size)
+    void write(const void *data, std::size_t data_size) noexcept
     {
-        on_write(data, data_size);
+        if (status != spb::status::ok) [[unlikely]]
+            return;
+
+        status = on_write(data, data_size) ? spb::status::ok : spb::status::write_error;
         size += data_size;
     }
 };
 
-template <typename T> void check_enum_value_or_throw(enum_type);
-template <serialize_mode = serialize_mode{}> size_t serialize_size(const auto &value);
-template <serialize_mode = serialize_mode{}> size_t serialize_size(uint32_t field, const auto &value);
-template <serialize_mode> void serialize(auto &stream, const spb::detail::proto_message auto &value);
-
-inline size_t serialize_varint_size(uint64_t value)
+template <typename T> constexpr bool verify_data() noexcept
 {
-    size_t size = 1;
+    using stream_type = std::remove_cvref_t<T>;
+    return std::is_same_v<stream_type, ostream_verify>;
+}
+
+template <serialize_mode = serialize_mode{}> std::size_t serialize_size(const auto &value) noexcept;
+template <serialize_mode = serialize_mode{}>
+std::size_t serialize_size(std::uint32_t field, const auto &value) noexcept;
+template <serialize_mode> void serialize(auto &stream, const spb::detail::proto_message auto &value) noexcept;
+
+inline std::size_t serialize_varint_size(std::uint64_t value) noexcept
+{
+    std::size_t size = 1;
     while (value >= 0x80)
     {
         ++size;
@@ -94,7 +125,7 @@ inline size_t serialize_varint_size(uint64_t value)
     return size;
 }
 
-void serialize_varint(auto &stream, uint64_t value)
+void serialize_varint(auto &stream, std::uint64_t value) noexcept
 {
     while (value >= 0x80)
     {
@@ -104,49 +135,52 @@ void serialize_varint(auto &stream, uint64_t value)
     stream.write((uint8_t)value);
 }
 
-void serialize_svarint(auto &stream, int64_t value)
+void serialize_svarint(auto &stream, std::int64_t value) noexcept
 {
-    const auto tmp = uint64_t((value << 1) ^ (value >> 63));
+    const auto tmp = std::uint64_t((value << 1) ^ (value >> 63));
     serialize_varint(stream, tmp);
 }
 
-void serialize_tag(auto &stream, uint32_t field_number, wire_type type)
+void serialize_tag(auto &stream, std::uint32_t field_number, wire_type type) noexcept
 {
-    const auto tag = (field_number << 3) | uint32_t(type);
+    const auto tag = (field_number << 3) | std::uint32_t(type);
     serialize_varint(stream, tag);
 }
 
 template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_message auto &value);
+void serialize(auto &, std::uint32_t, const spb::detail::proto_message auto &) noexcept;
 template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_string auto &value);
+void serialize(auto &, std::uint32_t, const spb::detail::proto_field_string auto &) noexcept;
 template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_bytes auto &value);
+void serialize(auto &, std::uint32_t, const spb::detail::proto_field_bytes auto &) noexcept;
 template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_repeated auto &value);
+void serialize(auto &, std::uint32_t, const spb::detail::proto_label_repeated auto &) noexcept;
 template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_repeated_fixed_size auto &value);
+void serialize(auto &, std::uint32_t, const spb::detail::proto_label_repeated_fixed_size auto &) noexcept;
 
-template <serialize_mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_map auto &value);
+template <serialize_mode> void serialize(auto &, std::uint32_t, const spb::detail::proto_map auto &) noexcept;
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, spb::detail::proto_field_number auto value)
+void serialize(auto &stream, std::uint32_t field, spb::detail::proto_field_number auto value) noexcept
 {
     serialize_tag(stream, field, to_wire_type(mode.encoder));
     serialize<mode>(stream, value);
 }
 
-template <serialize_mode mode> void serialize(auto &stream, const spb::detail::proto_enum auto &value)
+template <serialize_mode mode>
+void serialize(auto &stream, const spb::detail::proto_enum auto &value) noexcept
 {
     using T = std::remove_cvref_t<decltype(value)>;
 
     const auto int_enum = (enum_type)value;
-    check_enum_value_or_throw<T>(int_enum);
+    if constexpr (verify_data<decltype(stream)>())
+        check_enum_value<T>(stream, int_enum);
+
     serialize_varint(stream, int_enum);
 }
 
-template <serialize_mode mode> void serialize(auto &stream, spb::detail::proto_field_int_or_float auto value)
+template <serialize_mode mode>
+void serialize(auto &stream, spb::detail::proto_field_int_or_float auto value) noexcept
 {
     using T = std::remove_cvref_t<decltype(value)>;
 
@@ -162,8 +196,8 @@ template <serialize_mode mode> void serialize(auto &stream, spb::detail::proto_f
         }
         else if constexpr (std::is_signed_v<T>)
         {
-            //- GPB is serializing all negative ints always as int64_t
-            const auto u_value = uint64_t(int64_t(value));
+            //- GPB is serializing all negative ints always as std::int64_t
+            const auto u_value = std::uint64_t(std::int64_t(value));
             return serialize_varint(stream, u_value);
         }
         else
@@ -179,38 +213,39 @@ template <serialize_mode mode> void serialize(auto &stream, spb::detail::proto_f
     }
     else if constexpr (type == scalar_encoder::i32)
     {
-        if constexpr (sizeof(value) == sizeof(uint32_t))
+        if constexpr (sizeof(value) == sizeof(std::uint32_t))
         {
             return stream.write(&value, sizeof(value));
         }
         else
         {
-            const auto tmp = uint32_t(value);
+            const auto tmp = std::uint32_t(value);
             return stream.write(&tmp, sizeof(tmp));
         }
     }
     else if constexpr (type == scalar_encoder::i64)
     {
-        if constexpr (sizeof(value) == sizeof(uint64_t))
+        if constexpr (sizeof(value) == sizeof(std::uint64_t))
         {
             return stream.write(&value, sizeof(value));
         }
         else
         {
-            const auto tmp = uint64_t(value);
+            const auto tmp = std::uint64_t(value);
             return stream.write(&tmp, sizeof(tmp));
         }
     }
 }
 
 template <serialize_mode mode>
-void serialize_packed(auto &stream, const spb::detail::proto_label_repeated_fixed_size auto &container)
+void serialize_packed(auto &stream,
+                      const spb::detail::proto_label_repeated_fixed_size auto &container) noexcept
 {
     static_assert(is_packed(mode.encoder), "repeated field with fixed size has to have attribute 'packed'");
 
     using ValueType = typename std::remove_cvref_t<decltype(container)>::value_type;
 
-    for (size_t i = 0; i < container.size(); i++)
+    for (std::size_t i = 0; i < container.size(); i++)
     {
         if constexpr (std::is_same_v<ValueType, bool>)
             serialize<mode>(stream, bool(container[i]));
@@ -220,13 +255,13 @@ void serialize_packed(auto &stream, const spb::detail::proto_label_repeated_fixe
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, const spb::detail::proto_label_repeated_fixed_size auto &container)
+void serialize(auto &stream, const spb::detail::proto_label_repeated_fixed_size auto &container) noexcept
 {
     serialize_packed<mode>(stream, container);
 }
 
 template <serialize_mode mode>
-void serialize_packed(auto &stream, const spb::detail::proto_label_repeated auto &container)
+void serialize_packed(auto &stream, const spb::detail::proto_label_repeated auto &container) noexcept
 {
     static_assert(is_packed(mode.encoder), "repeated field has to have attribute 'packed'");
 
@@ -242,21 +277,22 @@ void serialize_packed(auto &stream, const spb::detail::proto_label_repeated auto
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, const spb::detail::proto_label_repeated auto &container)
+void serialize(auto &stream, const spb::detail::proto_label_repeated auto &container) noexcept
 {
     serialize_packed<mode>(stream, container);
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_string auto &value)
+void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_field_string auto &value) noexcept
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
+    if constexpr (verify_data<decltype(stream)>() && mode.max_size)
+        (void)spb::detail::check_size(stream, value.size(), mode.max_size);
 
-    if constexpr (!stream_type::size_only && mode.max_size)
-        check_size(value.size(), mode.max_size);
-
-    if constexpr (!stream_type::size_only)
-        spb::detail::utf8::validate(std::string_view(value.data(), value.size()));
+    if constexpr (verify_data<decltype(stream)>())
+    {
+        if (!spb::detail::utf8::validate(std::string_view(value.data(), value.size()))) [[unlikely]]
+            stream.set_error(spb::status::invalid_utf8);
+    }
 
     serialize_tag(stream, field, wire_type::length_delimited);
     serialize_varint(stream, value.size());
@@ -264,12 +300,10 @@ void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_stri
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_bytes auto &value)
+void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_field_bytes auto &value) noexcept
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
-
-    if constexpr (!stream_type::size_only && mode.max_size)
-        check_size(value.size(), mode.max_size);
+    if constexpr (verify_data<decltype(stream)>() && mode.max_size)
+        (void)spb::detail::check_size(stream, value.size(), mode.max_size);
 
     serialize_tag(stream, field, wire_type::length_delimited);
     serialize_varint(stream, value.size());
@@ -277,7 +311,7 @@ void serialize(auto &stream, uint32_t field, const spb::detail::proto_field_byte
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_map auto &value)
+void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_map auto &value) noexcept
 {
     constexpr auto key_encoder   = serialize_mode{.encoder = mode.encoder};
     constexpr auto value_encoder = serialize_mode{.encoder = mode.encoder2};
@@ -292,13 +326,13 @@ void serialize(auto &stream, uint32_t field, const spb::detail::proto_map auto &
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_repeated auto &container)
+void serialize(auto &stream, std::uint32_t field,
+               const spb::detail::proto_label_repeated auto &container) noexcept
 {
-    using value_type  = typename std::remove_cvref_t<decltype(container)>::value_type;
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
+    using value_type = typename std::remove_cvref_t<decltype(container)>::value_type;
 
-    if constexpr (!stream_type::size_only && mode.max_count)
-        check_size(container.size(), mode.max_count);
+    if constexpr (verify_data<decltype(stream)>() && mode.max_count)
+        (void)spb::detail::check_count(stream, container.size(), mode.max_count);
 
     if constexpr (is_packed(mode.encoder))
     {
@@ -322,8 +356,8 @@ void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_repe
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field,
-               const spb::detail::proto_label_repeated_fixed_size auto &container)
+void serialize(auto &stream, std::uint32_t field,
+               const spb::detail::proto_label_repeated_fixed_size auto &container) noexcept
 {
     static_assert(is_packed(mode.encoder), "repeated field with fixed size has to have attribute 'packed'");
 
@@ -333,42 +367,52 @@ void serialize(auto &stream, uint32_t field,
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_label_optional auto &p_value)
+void serialize(auto &stream, std::uint32_t field,
+               const spb::detail::proto_label_optional auto &p_value) noexcept
 {
     if (p_value.has_value())
         serialize<mode>(stream, field, *p_value);
 }
 
 template <serialize_mode mode, typename T>
-void serialize(auto &stream, uint32_t field, const std::unique_ptr<T> &p_value)
+void serialize(auto &stream, std::uint32_t field, const std::unique_ptr<T> &p_value) noexcept
 {
     if (p_value)
         serialize<mode>(stream, field, *p_value);
 }
 
 template <serialize_mode mode>
-void serialize(auto &stream, uint32_t field, const spb::detail::proto_message auto &value)
+void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_message auto &value) noexcept
 {
     serialize_tag(stream, field, wire_type::length_delimited);
     serialize_varint(stream, serialize_size<mode>(value));
     serialize_value(stream, value);
 }
 
-template <serialize_mode mode> auto serialize_size(const auto &value) -> size_t
+template <serialize_mode mode> auto serialize_size(const auto &value) noexcept -> std::size_t
 {
     auto stream = ostream_size();
     serialize<mode>(stream, value);
     return stream.size;
 }
 
-template <serialize_mode mode> auto serialize_size(uint32_t field, const auto &value) -> size_t
+template <serialize_mode mode> auto serialize_verify(const auto &value) noexcept -> spb::status
+{
+    auto stream = ostream_verify();
+    serialize<mode>(stream, value);
+    return stream.status;
+}
+
+template <serialize_mode mode>
+auto serialize_size(std::uint32_t field, const auto &value) noexcept -> std::size_t
 {
     auto stream = ostream_size();
     serialize<mode>(stream, field, value);
     return stream.size;
 }
 
-template <serialize_mode mode> void serialize(auto &stream, const spb::detail::proto_message auto &value)
+template <serialize_mode mode>
+void serialize(auto &stream, const spb::detail::proto_message auto &value) noexcept
 {
     serialize_value(stream, value);
 }

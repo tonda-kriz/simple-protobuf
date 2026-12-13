@@ -24,17 +24,17 @@ template <typename Fn> class function_ref;
 
 template <typename Ret, typename... Params> class function_ref<Ret(Params...)>
 {
-    Ret (*callback)(intptr_t callable, Params... params) = nullptr;
+    Ret (*callback)(intptr_t callable, Params... params) noexcept = nullptr;
     intptr_t callable;
 
-    template <typename Callable> static Ret callback_fn(intptr_t callable, Params... params)
+    template <typename Callable> static Ret callback_fn(intptr_t callable, Params... params) noexcept
     {
         return (*reinterpret_cast<Callable *>(callable))(std::forward<Params>(params)...);
     }
 
   public:
-    function_ref() = default;
-    function_ref(std::nullptr_t)
+    function_ref() noexcept = default;
+    function_ref(std::nullptr_t) noexcept
     {
     }
 
@@ -46,18 +46,18 @@ template <typename Ret, typename... Params> class function_ref<Ret(Params...)>
         // Functor must be callable and return a suitable type.
         std::enable_if_t<std::is_void<Ret>::value ||
                          std::is_convertible<decltype(std::declval<Callable>()(std::declval<Params>()...)),
-                                             Ret>::value> * = nullptr)
+                                             Ret>::value> * = nullptr) noexcept
         : callback(callback_fn<std::remove_reference_t<Callable>>),
           callable(reinterpret_cast<intptr_t>(&callable))
     {
     }
 
-    Ret operator()(Params... params) const
+    Ret operator()(Params... params) const noexcept
     {
         return callback(callable, std::forward<Params>(params)...);
     }
 
-    explicit operator bool() const
+    explicit operator bool() const noexcept
     {
         return callback;
     }

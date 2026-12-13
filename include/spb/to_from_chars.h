@@ -36,7 +36,7 @@ struct to_chars_result
     std::errc ec;
 };
 
-static inline auto from_chars(const char *first, const char *last, std::integral auto &number, int base = 10)
+inline auto from_chars(const char *first, const char *last, std::integral auto &number, int base = 10)
     -> from_chars_result
 {
     assert(first <= last);
@@ -109,7 +109,7 @@ static inline auto from_chars(const char *first, const char *last, std::integral
     return {end, std::errc()};
 }
 
-static inline auto from_chars(const char *first, const char *last, std::floating_point auto &number)
+inline auto from_chars(const char *first, const char *last, std::floating_point auto &number)
     -> from_chars_result
 {
     assert(first <= last);
@@ -141,7 +141,7 @@ static inline auto from_chars(const char *first, const char *last, std::floating
     return {end, std::errc()};
 }
 
-static inline auto to_chars(char *first, char *last, const std::integral auto &number, int base = 10)
+inline auto to_chars(char *first, char *last, const std::integral auto &number, int base = 10)
     -> to_chars_result
 {
     if (base != 10)
@@ -160,8 +160,7 @@ static inline auto to_chars(char *first, char *last, const std::integral auto &n
     return {first + result.size(), std::errc{}};
 }
 
-static inline auto to_chars(char *first, char *last, const std::floating_point auto &number)
-    -> to_chars_result
+inline auto to_chars(char *first, char *last, const std::floating_point auto &number) -> to_chars_result
 {
     if (last <= first)
         return {first, std::errc::value_too_large};

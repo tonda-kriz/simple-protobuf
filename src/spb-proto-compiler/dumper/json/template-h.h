@@ -18,11 +18,7 @@ constexpr std::string_view json_includes_template =
 )";
 
 constexpr std::string_view json_serialize_value_template =
-    R"(void serialize_value(ostream_size &stream, const $ &message)
-{
-    return serialize_value_gen(stream, message);
-}
-void serialize_value(ostream_writer &stream, const $ &message)
+    R"(void serialize_value(ostream_writer &stream, const $ &message)
 {
     return serialize_value_gen(stream, message);
 }
@@ -41,109 +37,143 @@ void deserialize_value(istream_buffer &stream, $ &message)
 )";
 
 constexpr std::string_view file_json_header_prototypes =
-    R"(void serialize_value(ostream_size &, const $ &);
-void serialize_value(ostream_writer &, const $ &);
+    R"(void serialize_value(ostream_writer &, const $ &);
 void serialize_value(ostream_buffer &, const $ &);
 void deserialize_value(istream_reader &, $ &);
 void deserialize_value(istream_buffer &, $ &);
 )";
 
-constexpr std::string_view file_json_header_template =
-    R"(/**
+constexpr std::string_view file_json_header_template = R"(
+/**
+ * @brief return serialized size in bytes
+ */
+[[nodiscard]] auto serialize_size(const auto &message, const std::nothrow_t &,
+                                  const serialize_options &) noexcept -> codec_result;
+
+/**
  * @brief serialize message via writer
- *
- * @param[in] message to be serialized
- * @param[in] on_write function for handling the writes
- * @param[in] options
- * @return serialized size in bytes
- * @throws exceptions only from `on_write`
  */
-size_t serialize(const auto &message, spb::io::writer on_write, const serialize_options &options);
+[[nodiscard]] auto serialize(const auto &message, spb::io::writer, const std::nothrow_t &,
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
- * @brief return JSON serialized size in bytes
- *
- * @param[in] message to be serialized
- * @param[in] options
- * @return serialized size in bytes
+ * @brief serialize message into buffer
  */
-[[nodiscard]] size_t serialize_size(const auto &message, const serialize_options &options);
-
-size_t serialize(const auto &message, void *buffer);
+[[nodiscard]] auto serialize(const auto &message, void *buffer, const std::nothrow_t &,
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
- * @brief serialize message into JSON
+ * @brief serialize message into container
  *
- * @param[in] message to be serialized
- * @param[in] options
- * @param[out] result serialized JSON
- * @return serialized size in bytes
- * @throws std::runtime_error on error
- * @example `std::string json;`
- *          `spb::json::serialize(message, json);`
+ * @param[out] result, serialized JSON
  */
 template <spb::resizable_container Container>
-size_t serialize(const auto &message, Container &result, const serialize_options &options);
+[[nodiscard]] auto serialize(const auto &message, Container &result, const std::nothrow_t &,
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
- * @brief serialize message into JSON
- *
- * @param[in] message to be serialized
- * @param[in] options
- * @return serialized JSON
- * @throws std::runtime_error on error
- * @example `auto serialized_message = spb::json::serialize< std::vector< std::byte > >( message );`
+ * @brief deserialize message from buffer
  */
-template <spb::resizable_container Container>
-[[nodiscard]] Container serialize(const auto &message, const serialize_options &options);
-
-size_t deserialize(auto &message, const void *buffer, size_t size);
+[[nodiscard]] auto deserialize(auto &message, const void *buffer, std::size_t size,
+                               const std::nothrow_t &) noexcept -> codec_result;
 
 /**
- * @brief deserialize message from JSON
- *
- * @param[in] reader function for handling reads
- * @param[in] options
- * @param[out] message deserialized message
- * @throws std::runtime_error on error
+ * @brief deserialize message from a reader
  */
-size_t deserialize(auto &message, spb::io::reader reader);
+[[nodiscard]] auto deserialize(auto &message, spb::io::reader, const std::nothrow_t &) noexcept
+    -> codec_result;
 
 /**
- * @brief deserialize message from JSON
+ * @brief deserialize message from a container
  *
- * @param[in] JSON string with JSON
- * @param[in] options
- * @param[out] message deserialized message
- * @throws std::runtime_error on error
- * @example `auto serialized = std::vector<std::byte>( ... );`
+ * @example `auto JSON = std::vector<std::byte>( ... );`
  *          `auto message = Message();`
- *          `spb::json::deserialize(message, serialized);`
+ *          `if (spb::json::deserialize(message, JSON))`
  */
-size_t deserialize(auto &message, const spb::size_container auto &json);
+[[nodiscard]] auto deserialize(auto &message, const spb::size_container auto &,
+                               const std::nothrow_t &) noexcept -> codec_result;
+
+#if SPB_HAS_EXCEPTIONS
+/**
+ * @brief return serialized message size in bytes
+ *
+ * @throws std::exception on error
+ */
+[[nodiscard]] std::size_t serialize_size(const auto &message, const serialize_options &);
 
 /**
- * @brief deserialize message from JSON
+ * @brief serialize message into writer
  *
- * @param[in] JSON serialized JSON
- * @param[in] options
- * @return deserialized message
- * @throws std::runtime_error on error
- * @example `auto serialized = std::vector<std::byte>( ... );`
- *          `auto message = spb::json::deserialize<Message>(serialized);`
+ * @return serialized size in bytes
+ * @throws std::exception on error
  */
-template <typename Message>
-[[nodiscard]] Message deserialize(const spb::size_container auto &json);
+std::size_t serialize(const auto &message, spb::io::writer, const serialize_options &);
 
 /**
- * @brief deserialize message from reader
+ * @brief serialize message into buffer
  *
- * @param[in] reader function for handling reads
- * @param[in] options
- * @return deserialized message
- * @throws std::runtime_error on error
+ * @return serialized size in bytes
+ * @throws std::exception on error
  */
-template <typename Message>
-[[nodiscard]] Message deserialize(spb::io::reader reader);
+std::size_t serialize(const auto &message, void *buffer, const serialize_options &);
 
+/**
+ * @brief serialize message into container
+ *
+ * @return serialized size in bytes
+ * @throws std::exception on error
+ */
+template <spb::resizable_container Container>
+std::size_t serialize(const auto &message, Container &result, const serialize_options &);
+
+/**
+ * @brief serialize message into container
+ *
+ * @return serialized JSON
+ * @throws std::exception on error
+ * @example `auto JSON = spb::json::serialize<std::string>(message);`
+ */
+template <spb::resizable_container Container>
+[[nodiscard]] Container serialize(const auto &message, const serialize_options &);
+
+/**
+ * @brief deserialize message from a buffer
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ */
+std::size_t deserialize(auto &message, const void *buffer, size_t size);
+
+/**
+ * @brief deserialize message from a reader
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ */
+std::size_t deserialize(auto &message, spb::io::reader);
+
+/**
+ * @brief deserialize message from a container
+ *
+ * @return read bytes
+ * @throws std::exception on error
+ */
+std::size_t deserialize(auto &message, const spb::size_container auto &json);
+
+/**
+ * @brief deserialize message from a container
+ *
+ * @throws std::exception on error
+ * @example `auto JSON = std::string( ... );`
+ *          `auto message = spb::json::deserialize<Message>(JSON);`
+ */
+template <typename Message> [[nodiscard]] Message deserialize(const spb::size_container auto &json);
+
+/**
+ * @brief deserialize message from a reader
+ *
+ * @throws std::exception on error
+ */
+template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader reader);
+#endif
 )";

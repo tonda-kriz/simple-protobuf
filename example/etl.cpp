@@ -1,24 +1,34 @@
 #include "spb/pb.hpp"
-#include <iostream>
-#include <proto/etl.pb.h>
+#include "spb/status.h"
+#include <cstdio>
+#include <new>
+#include <proto/etl.pb.h> // <- look here
 
-// Look into example/proto/etl.proto and example/generated/etl.pb.h
-
-auto create_command(uint8_t arg) -> ETL::Example::Command
+auto create_command(std::uint8_t arg) -> ETL::Example::Command
 {
     return {
-        .command_id = uint8_t(ETL::Example::Command::CMD::CMD_READ),
-        .arg = arg,
-        .in_flag = 1,
-        .out_flag = 0,
+        .command_id = std::uint8_t(ETL::Example::Command::CMD::CMD_READ),
+        .arg        = arg,
+        .in_flag    = 1,
+        .out_flag   = 0,
     };
 }
 
 auto main(int, char *[]) -> int
 {
-    std::cout << "sizeof(Command): " << sizeof(ETL::Example::Command) << std::endl;
-    std::cout << "sizeof(DeviceStatus): " << sizeof(ETL::Example::DeviceStatus) << std::endl;
-    std::cout << "sizeof(CommandQueue): " << sizeof(ETL::Example::CommandQueue) << std::endl;
+    constexpr std::size_t buffer_size = 256;
+    char buffer[buffer_size];
+
+    const auto message = create_command(23);
+    if (spb::pb::serialize_size(message) > buffer_size)
+        return 1;
+
+    const auto status = spb::pb::serialize(message, buffer, std::nothrow);
+    if (!status)
+        return 2;
+
+    printf("sizeof(ETL::Example::Command): %u, serialized to %u bytes\n",
+           std::uint32_t(sizeof(ETL::Example::Command)), std::uint32_t(*status));
 
     return 0;
 }

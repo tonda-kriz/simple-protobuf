@@ -102,6 +102,12 @@ jobs:
           printf 'CC=clang-%s\nCXX=clang++-%s\n' \
             '${{ matrix.version }}' '${{ matrix.version }}' >> "$GITHUB_ENV"
 
+      - name: Install Clang sanitizer runtime
+        if: matrix.compiler == 'clang' && matrix.sanitizer == 'ON'
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            libclang-rt-${{ matrix.version }}-dev
+
       - name: Cache ccache
         uses: actions/cache@v4
         with:
