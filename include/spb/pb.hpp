@@ -89,6 +89,13 @@ template <spb::resizable_container Container>
 [[nodiscard]] auto deserialize(auto &message, spb::io::reader, const std::nothrow_t &,
                                const deserialize_options & = {}) noexcept -> codec_result;
 
+/**
+ * @brief deserialize message from a container
+ */
+template <typename Message, spb::size_container Container>
+[[nodiscard]] auto deserialize(Message &, const Container &, const std::nothrow_t &,
+                               const deserialize_options & = {}) noexcept -> codec_result;
+
 #if SPB_HAS_EXCEPTIONS
 /**
  * @brief serialize message via writer
@@ -280,6 +287,13 @@ template <spb::resizable_container Container>
         deserialize<detail::serialize_mode{}>(stream, message);
     }
     return {stream.status, stream.consumed_size()};
+}
+
+template <typename Message, spb::size_container Container>
+auto deserialize(Message &message, const Container &protobuf, const std::nothrow_t &,
+                 const deserialize_options &options) noexcept -> codec_result
+{
+    return deserialize(message, protobuf.data(), protobuf.size(), std::nothrow, options);
 }
 
 #if SPB_HAS_EXCEPTIONS

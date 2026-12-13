@@ -21,7 +21,6 @@
 #include <limits>
 #include <memory>
 #include <spb/io/io.hpp>
-#include <stdexcept>
 #include <string_view>
 #include <type_traits>
 
