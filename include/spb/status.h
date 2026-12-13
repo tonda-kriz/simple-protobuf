@@ -99,5 +99,5 @@ inline void throw_if_error(spb::status status)
 
     throw std::invalid_argument("unknown status");
 }
-#endif
 } // namespace spb
+#endif
