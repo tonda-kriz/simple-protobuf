@@ -29,6 +29,10 @@ namespace spb
 template <class E> struct unexpected
 {
     E error;
+
+    explicit unexpected(E e) : error(std::move(e))
+    {
+    }
 };
 
 template <class E> unexpected(E) -> unexpected<E>;
