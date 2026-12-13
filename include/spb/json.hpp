@@ -15,7 +15,6 @@
 #include "json/options.h"
 #include "json/serialize.hpp"
 #include <cstdlib>
-#include <getopt.h>
 #include <new>
 #include <utility>
 
