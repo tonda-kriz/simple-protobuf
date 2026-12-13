@@ -103,9 +103,9 @@ struct ostream_writer
     }
 };
 
-constexpr bool verify_data(const auto &stream) noexcept
+template <typename T> constexpr bool verify_data() noexcept
 {
-    using stream_type = std::remove_cvref_t<decltype(stream)>;
+    using stream_type = std::remove_cvref_t<T>;
     return std::is_same_v<stream_type, ostream_verify>;
 }
 
@@ -173,7 +173,7 @@ void serialize(auto &stream, const spb::detail::proto_enum auto &value) noexcept
     using T = std::remove_cvref_t<decltype(value)>;
 
     const auto int_enum = (enum_type)value;
-    if constexpr (verify_data(stream))
+    if constexpr (verify_data<decltype(stream)>())
         check_enum_value<T>(stream, int_enum);
 
     serialize_varint(stream, int_enum);
@@ -285,10 +285,10 @@ void serialize(auto &stream, const spb::detail::proto_label_repeated auto &conta
 template <serialize_mode mode>
 void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_field_string auto &value) noexcept
 {
-    if constexpr (verify_data(stream) && mode.max_size)
+    if constexpr (verify_data<decltype(stream)>() && mode.max_size)
         (void)spb::detail::check_size(stream, value.size(), mode.max_size);
 
-    if constexpr (verify_data(stream))
+    if constexpr (verify_data<decltype(stream)>())
     {
         if (!spb::detail::utf8::validate(std::string_view(value.data(), value.size()))) [[unlikely]]
             stream.set_error(spb::status::invalid_utf8);
@@ -302,7 +302,7 @@ void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_field
 template <serialize_mode mode>
 void serialize(auto &stream, std::uint32_t field, const spb::detail::proto_field_bytes auto &value) noexcept
 {
-    if constexpr (verify_data(stream) && mode.max_size)
+    if constexpr (verify_data<decltype(stream)>() && mode.max_size)
         (void)spb::detail::check_size(stream, value.size(), mode.max_size);
 
     serialize_tag(stream, field, wire_type::length_delimited);
@@ -331,7 +331,7 @@ void serialize(auto &stream, std::uint32_t field,
 {
     using value_type = typename std::remove_cvref_t<decltype(container)>::value_type;
 
-    if constexpr (verify_data(stream) && mode.max_count)
+    if constexpr (verify_data<decltype(stream)>() && mode.max_count)
         (void)spb::detail::check_count(stream, container.size(), mode.max_count);
 
     if constexpr (is_packed(mode.encoder))

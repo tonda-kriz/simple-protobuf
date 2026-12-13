@@ -59,7 +59,7 @@ class buffered_reader
             const auto bytes_in = on_read(&buffer[end_index], space_left_in_buffer());
             error |= bytes_in == ReadError;
             eof_reached |= bytes_in == 0;
-            end_index += bytes_in;
+            end_index += static_cast<buffer_index_type>(bytes_in);
         }
     }
 
