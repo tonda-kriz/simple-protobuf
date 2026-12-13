@@ -17,16 +17,6 @@ jobs:
         include:
           - os: windows-2022
             platform: Win32
-            toolset: "v142,version=14.29"
-            compiler: MSVC 19.29
-
-          - os: windows-2022
-            platform: x64
-            toolset: "v142,version=14.29"
-            compiler: MSVC 19.29
-
-          - os: windows-2022
-            platform: Win32
             toolset: "v143,version=14.44"
             compiler: MSVC 19.44
 

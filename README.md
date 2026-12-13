@@ -110,7 +110,7 @@ int main() {
 
 * Fully self-contained, no `protoc`, no `Google libs`, no `external` dependencies - instead it uses its own proto-compiler called `sprotoc`.
 * Full `proto2`/`proto3` support (no editions)
-* Generates clean, modern C++ with `std::optional`, `std::vector`, and `enum class`.
+* Generates clean, modern C++ with `std::optional`, `std::vector`, `std::string`, and `enum class`
 * Protobuf wire format is 100% compatible with Google libraries, Python, Go, Java...
 * JSON serialization is compatible with Google's JSON mapping
 * Embedded-friendly:
@@ -122,8 +122,8 @@ int main() {
 
 ## Dependencies
 
-* C++ compiler with C++20 support
-  * Tested with gcc-12, clang-13, msvc-14
+* C++20 compiler.
+  * CI-tested on Linux, macOS, and Windows (Win32, x64, ARM64) with GCC 12+, Clang 14+, AppleClang, and MSVC 19.44+
 * CMake (for build integration)
 * Standard C++ library
 * Optional: clang-format for code formatting
