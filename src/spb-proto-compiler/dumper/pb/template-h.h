@@ -62,8 +62,6 @@ void deserialize_value(istream_buffer &, $ &, tag_type);
 constexpr std::string_view file_pb_header_template = R"(
 /**
  * @brief verify message (called automatically in all serialize(...) functions)
- *
- * @return status
  */
 [[nodiscard]] spb::status serialize_verify(const auto &message) noexcept;
 
@@ -72,53 +70,42 @@ constexpr std::string_view file_pb_header_template = R"(
  *
  * @return serialized size in bytes
  */
-[[nodiscard]] size_t serialize_size(const auto &message, const serialize_options &) noexcept;
+[[nodiscard]] std::size_t serialize_size(const auto &message, const serialize_options &) noexcept;
 
 /**
  * @brief serialize message via writer
- *
- * @return serialized size in bytes if status == status::ok
  */
 [[nodiscard]] auto serialize(const auto &message, spb::io::writer, const std::nothrow_t &,
-                             const serialize_options &) noexcept -> std::pair<spb::status, std::size_t>;
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
  * @brief serialize message into buffer
- *
- * @return serialized size in bytes if status == status::ok
  */
 [[nodiscard]] auto serialize(const auto &message, void *buffer, const std::nothrow_t &,
-                             const serialize_options &) noexcept -> std::pair<spb::status, std::size_t>;
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
  * @brief serialize message into container
  *
  * @param[out] result, serialized protobuf
- * @return serialized size in bytes
- * @example `auto serialized = std::vector<std::byte>();`
- *          `spb::pb::serialize(message, serialized);`
+ * @example `auto serialized = std::vector<std::byte>(...);`
+ *          `if (spb::pb::serialize(message, serialized))`
  */
 template <spb::resizable_container Container>
 [[nodiscard]] auto serialize(const auto &message, Container &result, const std::nothrow_t &,
-                             const serialize_options &) noexcept -> std::pair<spb::status, std::size_t>;
+                             const serialize_options &) noexcept -> codec_result;
 
 /**
  * @brief deserialize message from buffer
- *
- * @return read bytes if status == status::ok
  */
 [[nodiscard]] auto deserialize(auto &message, const void *buffer, std::size_t size, const std::nothrow_t &,
-                               const deserialize_options &) noexcept
-    -> std::pair<spb::status, std::size_t>;
+                               const deserialize_options &) noexcept -> codec_result;
 
 /**
  * @brief deserialize message from a reader
- *
- * @return read bytes if status == status::ok
  */
 [[nodiscard]] auto deserialize(auto &message, spb::io::reader, const std::nothrow_t &,
-                               const deserialize_options &) noexcept
-    -> std::pair<spb::status, std::size_t>;
+                               const deserialize_options &) noexcept -> codec_result;
 
 #if SPB_HAS_EXCEPTIONS
 /**

@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <cstddef>
+
 namespace spb
 {
 enum class status : unsigned char
@@ -28,6 +30,20 @@ enum class status : unsigned char
     int_overflow,
     max_size_exceeded,
     max_count_exceeded
+};
+
+struct codec_result
+{
+    // de/serialize status
+    status code;
+
+    // bytes read or written
+    std::size_t bytes;
+
+    constexpr explicit operator bool() const noexcept
+    {
+        return code == status::ok;
+    }
 };
 } // namespace spb
 
