@@ -113,3 +113,13 @@ template <class T, class E> class expected
 
 } // namespace spb
 #endif
+
+namespace spb
+{
+template <class E> auto make_unexpected(E &&error)
+{
+    using error_type = std::decay_t<E>;
+    return unexpected<error_type>{std::forward<E>(error)};
+}
+
+} // namespace spb

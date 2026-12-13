@@ -162,7 +162,7 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
     auto stream = detail::ostream_buffer{nullptr, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.end();
 }
@@ -173,7 +173,7 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
     auto stream = detail::ostream_writer{on_write, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.end();
 }
@@ -184,7 +184,7 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
     auto stream = detail::ostream_buffer{(uint8_t *)buffer, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.end();
 }
@@ -208,7 +208,7 @@ template <spb::resizable_container Container>
     detail::istream_buffer stream((const uint8_t *)buffer, size);
     deserialize<detail::field_attributes{}>(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return size - stream.size();
 }
@@ -219,7 +219,7 @@ template <spb::resizable_container Container>
     detail::istream_reader stream{reader};
     deserialize<detail::field_attributes{}>(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.consumed_size();
 }

@@ -202,7 +202,7 @@ template <typename Message>
 {
     const auto status = serialize_verify(message);
     if (status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(status);
+        return spb::make_unexpected(status);
 
     auto stream = detail::ostream_writer{on_write};
     if (options.delimited)
@@ -210,7 +210,7 @@ template <typename Message>
 
     serialize_value(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.size;
 }
@@ -220,7 +220,7 @@ template <typename Message>
 {
     const auto status = serialize_verify(message);
     if (status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(status);
+        return spb::make_unexpected(status);
 
     auto stream = detail::ostream_buffer((uint8_t *)buffer);
     if (options.delimited)
@@ -228,7 +228,7 @@ template <typename Message>
 
     serialize_value(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.p_buffer - (uint8_t *)buffer;
 }
@@ -241,7 +241,7 @@ template <spb::resizable_container Container>
 
     const auto status = serialize_verify(message);
     if (status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(status);
+        return spb::make_unexpected(status);
 
     const auto size            = detail::serialize_size(message);
     const auto serialized_size = options.delimited ? size + detail::serialize_varint_size(size) : size;
@@ -253,7 +253,7 @@ template <spb::resizable_container Container>
 
     serialize_value(stream, message);
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return serialized_size;
 }
@@ -275,7 +275,7 @@ template <spb::resizable_container Container>
     }
 
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return size - stream.size();
 }
@@ -297,7 +297,7 @@ template <spb::resizable_container Container>
     }
 
     if (stream.status != spb::status::ok) [[unlikely]]
-        return spb::unexpected(stream.status);
+        return spb::make_unexpected(stream.status);
 
     return stream.consumed_size();
 }
