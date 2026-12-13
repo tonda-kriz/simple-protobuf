@@ -591,7 +591,7 @@ void deserialize_packed(auto &stream, Container &value)
         }
         else
         {
-            value_type tmp;
+            value_type tmp{};
             deserialize<reset_packed(mode)>(stream, tmp, to_wire_type(mode.encoder));
             value[i] = tmp;
         }
