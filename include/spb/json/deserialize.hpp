@@ -940,7 +940,7 @@ auto deserialize_string_or_int(auto &stream, size_t min_size, size_t max_size, c
 
 auto deserialize_int(auto &stream) -> int32_t
 {
-    int32_t result;
+    int32_t result{};
     deserialize<field_attributes{}>(stream, result);
     return result;
 }
