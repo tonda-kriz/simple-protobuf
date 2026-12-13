@@ -86,7 +86,7 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
         auto status = spb::pb::serialize(value, writer, std::nothrow);
         CHECK(status);
         auto size = spb::pb::serialize_size(value);
-        CHECK(status.bytes == size);
+        CHECK(*status == size);
         CHECK(serialized == protobuf);
         CHECK(size == protobuf.size());
     }
@@ -101,7 +101,7 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
         auto status = spb::pb::serialize(value, writer, std::nothrow, {.delimited = true});
         CHECK(status);
         auto size = spb::pb::serialize_size(value, {.delimited = true});
-        CHECK(status.bytes == size);
+        CHECK(*status == size);
         CHECK(serialized == protobuf_length_prefixed);
         CHECK(size == protobuf_length_prefixed.size());
     }
@@ -130,7 +130,7 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
         };
         auto status = spb::pb::deserialize(deserialized, reader, std::nothrow);
         CHECK(status);
-        CHECK(status.bytes == protobuf.size());
+        CHECK(*status == protobuf.size());
         CHECK(deserialized == value);
     }
 
@@ -145,7 +145,7 @@ template <typename T> void pb_test(const T &value, std::string_view protobuf)
         };
         auto status = spb::pb::deserialize(deserialized, reader, std::nothrow, {.delimited = true});
         CHECK(status);
-        CHECK(status.bytes == protobuf_length_prefixed.size());
+        CHECK(*status == protobuf_length_prefixed.size());
         CHECK(deserialized == value);
     }
 }
@@ -157,7 +157,7 @@ void json_test(const T &value, std::string_view json, const spb::json::serialize
         auto serialized = std::string();
         auto status     = spb::json::serialize(value, serialized, std::nothrow, options);
         CHECK(status);
-        CHECK(status.bytes == json.size());
+        CHECK(*status == json.size());
         CHECK(serialized == json);
     }
 
@@ -169,7 +169,7 @@ void json_test(const T &value, std::string_view json, const spb::json::serialize
             return true;
         };
         auto status = spb::json::serialize(value, writer, std::nothrow, options);
-        CHECK(status.bytes == json.size());
+        CHECK(*status == json.size());
         CHECK(serialized == json);
     }
 
@@ -188,7 +188,7 @@ void json_test(const T &value, std::string_view json, const spb::json::serialize
             return copy_size;
         };
         auto status = spb::json::deserialize(deserialized, reader, std::nothrow);
-        CHECK(status.bytes == json.size());
+        CHECK(*status == json.size());
         CHECK(deserialized == value);
     }
 }

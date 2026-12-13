@@ -1,4 +1,5 @@
 #include "spb/pb.hpp"
+#include "spb/status.h"
 #include <cstdio>
 #include <new>
 #include <proto/etl.pb.h> // <- look here
@@ -27,7 +28,7 @@ auto main(int, char *[]) -> int
         return 2;
 
     printf("sizeof(ETL::Example::Command): %u, serialized to %u bytes\n",
-           std::uint32_t(sizeof(ETL::Example::Command)), std::uint32_t(status.bytes));
+           std::uint32_t(sizeof(ETL::Example::Command)), std::uint32_t(*status));
 
     return 0;
 }

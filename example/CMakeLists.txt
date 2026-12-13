@@ -15,6 +15,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(etl)
 
 add_executable(etl-example etl.cpp)
+target_compile_features(etl-example PUBLIC cxx_std_23)
 spb_protobuf_generate(TARGET etl-example PROTOS proto/etl.proto)
 target_link_libraries(etl-example PUBLIC etl::etl)
 spb_set_compile_options(etl-example)

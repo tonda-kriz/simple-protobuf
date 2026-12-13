@@ -7,8 +7,6 @@
 
 #pragma once
 
-#include <cstddef>
-
 namespace spb
 {
 enum class status : unsigned char
@@ -31,20 +29,6 @@ enum class status : unsigned char
     max_size_exceeded,
     max_count_exceeded
 };
-
-struct codec_result
-{
-    // de/serialize status
-    status code;
-
-    // bytes read or written
-    std::size_t bytes;
-
-    constexpr explicit operator bool() const noexcept
-    {
-        return code == status::ok;
-    }
-};
 } // namespace spb
 
 #include "flags.h"
@@ -54,12 +38,12 @@ struct codec_result
 
 namespace spb
 {
-inline void throw_if_error(spb::status status)
+[[noreturn]] inline void throw_error(spb::status status)
 {
     switch (status)
     {
     case spb::status::ok:
-        [[likely]] return;
+        throw std::runtime_error("logic error");
 
     case spb::status::write_error:
         throw std::runtime_error("write error");

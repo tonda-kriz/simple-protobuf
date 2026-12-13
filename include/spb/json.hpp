@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include "expected.h"
 #include "spb/io/io.hpp"
 #include "spb/json/field.hpp"
 #include "spb/status.h"
@@ -16,10 +17,11 @@
 #include "json/serialize.hpp"
 #include <cstdlib>
 #include <new>
-#include <utility>
 
 namespace spb::json
 {
+
+using codec_result = spb::expected<std::size_t, spb::status>;
 
 /**
  * @brief return serialized size in bytes
@@ -159,7 +161,10 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
 {
     auto stream = detail::ostream_buffer{nullptr, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
-    return {stream.status, stream.end()};
+    if (stream.status != spb::status::ok) [[unlikely]]
+        return spb::unexpected(stream.status);
+
+    return stream.end();
 }
 
 [[nodiscard]] auto serialize(const auto &message, spb::io::writer on_write, const std::nothrow_t &,
@@ -167,7 +172,10 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
 {
     auto stream = detail::ostream_writer{on_write, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
-    return {stream.status, stream.end()};
+    if (stream.status != spb::status::ok) [[unlikely]]
+        return spb::unexpected(stream.status);
+
+    return stream.end();
 }
 
 [[nodiscard]] auto serialize(const auto &message, void *buffer, const std::nothrow_t &,
@@ -175,7 +183,10 @@ template <typename Message> [[nodiscard]] Message deserialize(spb::io::reader re
 {
     auto stream = detail::ostream_buffer{(uint8_t *)buffer, options};
     detail::serialize<detail::field_attributes{}>(stream, message);
-    return {stream.status, stream.end()};
+    if (stream.status != spb::status::ok) [[unlikely]]
+        return spb::unexpected(stream.status);
+
+    return stream.end();
 }
 
 template <spb::resizable_container Container>
@@ -183,8 +194,11 @@ template <spb::resizable_container Container>
                              const serialize_options &options) noexcept -> codec_result
 {
     static_assert(sizeof(*result.data()) == sizeof(uint8_t));
-    const auto [status, size] = serialize_size(message, std::nothrow, options);
-    result.resize(size);
+    const auto size = serialize_size(message, std::nothrow, options);
+    if (!size) [[unlikely]]
+        return size;
+
+    result.resize(*size);
     return serialize(message, result.data(), std::nothrow, options);
 }
 
@@ -193,7 +207,10 @@ template <spb::resizable_container Container>
 {
     detail::istream_buffer stream((const uint8_t *)buffer, size);
     deserialize<detail::field_attributes{}>(stream, message);
-    return {stream.status, size - stream.size()};
+    if (stream.status != spb::status::ok) [[unlikely]]
+        return spb::unexpected(stream.status);
+
+    return size - stream.size();
 }
 
 [[nodiscard]] auto deserialize(auto &message, spb::io::reader reader, const std::nothrow_t &) noexcept
@@ -201,7 +218,10 @@ template <spb::resizable_container Container>
 {
     detail::istream_reader stream{reader};
     deserialize<detail::field_attributes{}>(stream, message);
-    return {stream.status, stream.consumed_size()};
+    if (stream.status != spb::status::ok) [[unlikely]]
+        return spb::unexpected(stream.status);
+
+    return stream.consumed_size();
 }
 
 [[nodiscard]] auto deserialize(auto &message, const spb::size_container auto &json,
@@ -213,31 +233,39 @@ template <spb::resizable_container Container>
 #if SPB_HAS_EXCEPTIONS
 [[nodiscard]] std::size_t serialize_size(const auto &message, const serialize_options &options)
 {
-    const auto [status, size] = serialize_size(message, std::nothrow, options);
-    throw_if_error(status);
-    return size;
+    const auto status = serialize_size(message, std::nothrow, options);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 std::size_t serialize(const auto &message, spb::io::writer on_write, const serialize_options &options)
 {
-    const auto [status, size] = serialize(message, on_write, std::nothrow, options);
-    throw_if_error(status);
-    return size;
+    const auto status = serialize(message, on_write, std::nothrow, options);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 std::size_t serialize(const auto &message, void *buffer, const serialize_options &options)
 {
-    const auto [status, size] = serialize(message, buffer, std::nothrow, options);
-    throw_if_error(status);
-    return size;
+    const auto status = serialize(message, buffer, std::nothrow, options);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 template <spb::resizable_container Container>
 std::size_t serialize(const auto &message, Container &result, const serialize_options &options)
 {
-    const auto [status, size] = serialize(message, result, std::nothrow, options);
-    throw_if_error(status);
-    return size;
+    const auto status = serialize(message, result, std::nothrow, options);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 template <spb::resizable_container Container>
@@ -250,16 +278,20 @@ template <spb::resizable_container Container>
 
 std::size_t deserialize(auto &message, const void *buffer, std::size_t size)
 {
-    const auto [status, result] = deserialize(message, buffer, size, std::nothrow);
-    throw_if_error(status);
-    return result;
+    const auto status = deserialize(message, buffer, size, std::nothrow);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 std::size_t deserialize(auto &message, spb::io::reader reader)
 {
-    const auto [status, size] = deserialize(message, reader, std::nothrow);
-    throw_if_error(status);
-    return size;
+    const auto status = deserialize(message, reader, std::nothrow);
+    if (status) [[likely]]
+        return *status;
+
+    throw_error(status.error());
 }
 
 std::size_t deserialize(auto &message, const spb::size_container auto &json)
