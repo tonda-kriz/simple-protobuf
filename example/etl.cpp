@@ -1,9 +1,7 @@
 #include "spb/pb.hpp"
 #include <cstdio>
 #include <new>
-#include <proto/etl.pb.h>
-
-// Look into example/proto/etl.proto and example/generated/etl.pb.h
+#include <proto/etl.pb.h> // <- look here
 
 auto create_command(std::uint8_t arg) -> ETL::Example::Command
 {
