@@ -113,7 +113,9 @@ int main() {
 * Generates clean, modern C++ with `std::optional`, `std::vector`, and `enum class`.
 * Protobuf wire format is 100% compatible with Google libraries, Python, Go, Java...
 * JSON serialization is compatible with Google's JSON mapping
-* Embedded-friendly: the library itself performs `zero heap allocations` - only user data (dynamic strings/vectors) may allocate, which can be eliminated with for [example](example/generated/etl.pb.h) [ETL](https://github.com/ETLCPP/etl) or `static strings/vectors` (std::array<...>)
+* Embedded-friendly:
+  * the library itself performs `zero heap allocations` - only user data (dynamic strings/vectors) may allocate, which can be eliminated with for [example](example/generated/etl.pb.h) [ETL](https://github.com/ETLCPP/etl) or `static strings/vectors` (`std::array<...>`)
+  * Works with or without C++ exceptions
 * Highly configurable via [options](doc/options.md)
   * `max_count` for `repeated fields` and `max_size` for `bytes`/`string`
   * Supports user-defined types (including bitfields and embedded containers), see [spb_options.proto](example/proto/spb_options.proto) with generated [spb_options.pb.h](example/generated/spb_options.pb.h)
@@ -121,6 +123,7 @@ int main() {
 ## Dependencies
 
 * C++ compiler with C++20 support
+  * Tested with gcc-12, clang-13, msvc-14
 * CMake (for build integration)
 * Standard C++ library
 * Optional: clang-format for code formatting

@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    name: ${{ matrix.os }} - ${{ matrix.platform }}
+    name: ${{ matrix.os }} - ${{ matrix.platform }} - ${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
 
     strategy:
@@ -17,14 +17,38 @@ jobs:
         include:
           - os: windows-2022
             platform: Win32
+            toolset: "v142,version=14.29"
+            compiler: MSVC 19.29
+
           - os: windows-2022
             platform: x64
+            toolset: "v142,version=14.29"
+            compiler: MSVC 19.29
+
+          - os: windows-2022
+            platform: Win32
+            toolset: "v143,version=14.44"
+            compiler: MSVC 19.44
+
+          - os: windows-2022
+            platform: x64
+            toolset: "v143,version=14.44"
+            compiler: MSVC 19.44
+
           - os: windows-2025
             platform: Win32
+            toolset: v145
+            compiler: Latest MSVC (v145)
+
           - os: windows-2025
             platform: x64
+            toolset: v145
+            compiler: Latest MSVC (v145)
+
           - os: windows-11-arm
             platform: ARM64
+            toolset: v143
+            compiler: MSVC v143 ARM64
 
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +57,7 @@ jobs:
         run: >-
           cmake -S . -B build
           -A ${{ matrix.platform }}
+          -T "${{ matrix.toolset }}"
           -DSPB_PROTO_BUILD_TESTS=ON
           -DSPB_PROTO_BUILD_EXAMPLES=ON
 
