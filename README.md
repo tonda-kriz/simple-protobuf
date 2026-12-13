@@ -15,9 +15,9 @@
 
 ### Usage
 
-1. Write standard `.proto` files (proto2 or proto3).
-2. Run the included **`sprotoc`** tool to generate clean C++ source files (`.pb.h` + `.pb.cc`).
-3. Serialize to **Protobuf** (wire-compatible) or **JSON** (Google-compatible) with one function call.
+1. Write standard `.proto` files (proto2 or proto3)
+2. Run the included **`sprotoc`** tool to generate clean C++ source files (`.pb.h` + `.pb.cc`)
+3. Serialize to **Protobuf** (wire-compatible) or **JSON** (Google-compatible) with one function call
 
 ### Example
 
@@ -107,7 +107,7 @@ int main() {
 
 ## Features
 
-* Fully self-contained, no `protoc`, no `Google libs`, no `external` dependencies - instead it uses its own proto-compiler called `sprotoc`.
+* Fully self-contained, no `protoc`, no `Google libs`, no `external` dependencies - instead it uses its own proto-compiler called `sprotoc`
 * Full `proto2`/`proto3` support (no editions)
 * Generates clean, modern C++ with `std::optional`, `std::vector`, `std::string`, and `enum class`
 * Protobuf wire format is 100% compatible with Google libraries, Python, Go, Java...
@@ -146,11 +146,11 @@ int main() {
 | `map`      | `std::map<KeyT, ValueT>` | |
 | `oneof`    | `std::variant<std::monostate, ...>` | |
 
-**All types** can be user-specified, see [options](doc/options.md).
+**All types** can be user-specified, see [options](doc/options.md)
 
 ## Examples
 
-See the [example](example/) directory.
+See the [example](example/) directory
 
 ## Doc
 
@@ -164,9 +164,9 @@ _Fast as [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf),
 
 Measured on `Linux/i7-8650U CPU @ 1.90GHz` with GCC 16.1.1 `-flto -O2` using [nanobench](https://github.com/martinus/nanobench).
 
-* Protobuf serialization/deserialization: **As fast as** [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf).
-* JSON serialization/deserialization: **~8x faster** than [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf).
-* Binary size (stripped executables): **As tiny as** [nanopb](https://github.com/nanopb/nanopb), which makes it ideal for Embedded systems.
+* Protobuf serialization/deserialization: **As fast as** [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf)
+* JSON serialization/deserialization: **~8x faster** than [Google Protocol Buffers](https://github.com/protocolbuffers/protobuf)
+* Binary size (stripped executables): **As tiny as** [nanopb](https://github.com/nanopb/nanopb), which makes it ideal for Embedded systems
 
 ![Speed benchmark](benchmark/img/speed-benchmark.png)
 ![Size benchmark](benchmark/img/file-size-benchmark.png)
